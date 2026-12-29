@@ -1,7 +1,8 @@
 // Events live in one JSON file in the data folder.
-import { open, readFile, rename, mkdir } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { saveFile } from './files.js';
 
 export class EventStore {
   #data = { timeZone: null, events: [] };
@@ -35,21 +36,22 @@ export class EventStore {
       const next = structuredClone(this.#data);
       const result = edit(next);
       if (!result) return null;
-      await mkdir(path.dirname(this.file), { recursive: true });
-      const file = await open(`${this.file}.tmp`, 'w');
-      try {
-        await file.writeFile(JSON.stringify(next, null, 2));
-        await file.sync();
-      } finally {
-        await file.close();
-      }
-      await rename(`${this.file}.tmp`, this.file);
+      await saveFile(this.file, JSON.stringify(next, null, 2));
       this.#data = next;
       return result;
     };
     const done = this.#last.then(run);
     this.#last = done.catch(() => {});
     return done;
+  }
+
+  // The first device to add something tells us where home is.
+  setTimeZone(timeZone) {
+    return this.#change((data) => {
+      if (data.timeZone || !timeZone) return null;
+      data.timeZone = timeZone;
+      return data;
+    });
   }
 
   add(event, timeZone) {

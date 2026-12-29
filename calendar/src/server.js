@@ -4,8 +4,10 @@ import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { addDays, dayNumber, dateText, timeText } from '../public/dates.js';
-import { BadEvent, cleanEvent, occurrences } from './events.js';
+import { BadEvent, byTime, cleanEvent, occurrences } from './events.js';
 import { EventStore } from './store.js';
+import { BadLink, Feeds, mergeDoubles } from './feeds.js';
+import { clockIn, goodZone } from './clock.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = {
@@ -27,29 +29,15 @@ const bothLangs = (make) => ({ en: make('en'), gu: make('gu') });
 
 const DATE = /^\d{4}-\d\d-\d\d$/;
 const MAX_RANGE_DAYS = 400;
+const CARD_DAYS = 14;
+const REFRESH_MS = 15 * 60 * 1000;
 
-function goodZone(zone) {
-  try {
-    return typeof zone === 'string' && zone && new Intl.DateTimeFormat('en-US', { timeZone: zone }) ? zone : null;
-  } catch {
-    return null;
-  }
-}
+const titleIn = (event, lang) => event.title[lang] || event.title.en || event.title.gu
+  || words[lang][event.kind ? `kind.${event.kind}` : 'untitled'];
 
-function clockIn(timeZone, now) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-    timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-  }).formatToParts(now).map((p) => [p.type, p.value]));
-  return { today: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
-}
-
-export const titleIn = (event, lang) => event.title[lang] || (event.kind && words[lang][`kind.${event.kind}`] && !event.title.en && !event.title.gu
-  ? words[lang][`kind.${event.kind}`]
-  : event.title.en || event.title.gu);
-
-// The home screen card: the next few things in the coming two weeks.
-export function widget(events, { today, time }) {
-  const next = occurrences(events, today, addDays(today, 14))
+// The home screen card: the next few of the coming events.
+export function widget(coming, { date: today, time }) {
+  const next = coming
     .filter((e) => e.to > today || !e.start || (e.end || e.start) > time || (!e.end && e.start === time))
     .slice(0, 4);
   if (!next.length) return { lines: [{ text: bothLangs((l) => words[l]['widget.empty']) }] };
@@ -87,7 +75,10 @@ export function familyFrom(url) {
   };
 }
 
-export function createCalendar({ store, family, timeZone = null, now = () => new Date() }) {
+export function createCalendar({ store, feeds, family, timeZone = null, now = () => new Date() }) {
+  const zone = () => timeZone || store.timeZone || 'UTC';
+  const between = (from, to) => mergeDoubles([...occurrences(store.events, from, to), ...feeds.occurrences(from, to, zone())]).sort(byTime);
+
   const send = (res, code, type, body) => {
     res.writeHead(code, { ...SECURITY_HEADERS, 'Content-Type': type, 'Cache-Control': 'no-store' });
     res.end(body);
@@ -127,7 +118,10 @@ export function createCalendar({ store, family, timeZone = null, now = () => new
     const pathname = decodeURIComponent(url.pathname);
 
     if (pathname === '/healthz') return json(res, 200, { ok: true });
-    if (pathname === '/widget') return json(res, 200, widget(store.events, clockIn(timeZone || store.timeZone || 'UTC', now())));
+    if (pathname === '/widget') {
+      const clock = clockIn(zone(), now());
+      return json(res, 200, widget(between(clock.date, addDays(clock.date, CARD_DAYS)), clock));
+    }
     if (pathname === '/api/family') return json(res, 200, await family());
 
     if (pathname === '/api/events' && req.method === 'GET') {
@@ -135,23 +129,28 @@ export function createCalendar({ store, family, timeZone = null, now = () => new
       const to = url.searchParams.get('to') || '';
       const days = DATE.test(from) && DATE.test(to) ? dayNumber(to) - dayNumber(from) : NaN;
       if (!(days >= 0 && days <= MAX_RANGE_DAYS)) return json(res, 400, { error: 'date' });
-      return json(res, 200, { events: occurrences(store.events, from, to) });
+      return json(res, 200, { events: between(from, to) });
     }
 
-    const match = pathname.match(/^\/api\/events(?:\/([a-f0-9-]+))?$/);
-    if (match && (match[1] ? ['PUT', 'DELETE'] : ['POST']).includes(req.method)) {
+    if (pathname === '/api/calendars' && req.method === 'GET') return json(res, 200, { calendars: feeds.list() });
+
+    const match = pathname.match(/^\/api\/(events|calendars)(?:\/([a-f0-9-]+))?$/);
+    const id = match?.[2];
+    if (match && (!id ? ['POST'] : match[1] === 'events' ? ['PUT', 'DELETE'] : ['DELETE']).includes(req.method)) {
       // Requiring JSON makes browsers block these calls from other sites.
       if (!(req.headers['content-type'] || '').startsWith('application/json')) return json(res, 415, { error: 'send JSON' });
-      const id = match[1];
       const body = await readJson(req);
       let done;
-      if (req.method === 'DELETE') {
+      if (match[1] === 'calendars') {
+        if (id) return await feeds.remove(id) ? json(res, 200, { id }) : json(res, 404, { error: 'missing' });
+        done = await feeds.add(body);
+        await store.setTimeZone(goodZone(body.timeZone));
+      } else if (req.method === 'DELETE') {
         const day = body?.day;
         if (day !== undefined && !DATE.test(day)) return json(res, 400, { error: 'date' });
         done = await (day ? store.skip(id, day) : store.remove(id));
       } else {
         const event = cleanEvent(body);
-        // The server's clock is often UTC, so the first device to add an event tells us where home is.
         done = await (id ? store.update(id, event) : store.add(event, goodZone(body.timeZone)));
       }
       return done ? json(res, 200, { id: done.id }) : json(res, 404, { error: 'missing' });
@@ -164,7 +163,7 @@ export function createCalendar({ store, family, timeZone = null, now = () => new
   return http.createServer((req, res) => {
     handle(req, res).catch((err) => {
       if (res.headersSent) return res.destroy();
-      if (err instanceof BadEvent) return json(res, 400, { error: err.message });
+      if (err instanceof BadEvent || err instanceof BadLink) return json(res, 400, { error: err.message });
       if (err instanceof URIError || err.code === 'ERR_INVALID_URL') return json(res, 400, { error: 'bad address' });
       console.error(err);
       return json(res, 500, { error: 'server' });
@@ -174,11 +173,15 @@ export function createCalendar({ store, family, timeZone = null, now = () => new
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const env = process.env;
-  const store = await new EventStore(env.DATA_DIR || '/data').load();
+  const dir = env.DATA_DIR || '/data';
+  const store = await new EventStore(dir).load();
+  const feeds = await new Feeds(dir).load();
   const timeZone = goodZone(env.FAMILY_TIMEZONE);
   if (env.FAMILY_TIMEZONE && !timeZone) console.error(`FAMILY_TIMEZONE "${env.FAMILY_TIMEZONE}" is not a time zone name such as America/Chicago. Ignoring it.`);
-  const app = createCalendar({ store, timeZone, family: familyFrom(env.FAMILY_URL || 'http://hub:8080/api/family') });
+  const app = createCalendar({ store, feeds, timeZone, family: familyFrom(env.FAMILY_URL || 'http://hub:8080/api/family') });
   const port = Number(env.PORT) || 3000;
   app.listen(port, () => console.log(`Family calendar is listening on port ${port}`));
+  feeds.refresh();
+  setInterval(() => feeds.refresh(), REFRESH_MS);
   for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => process.exit(0));
 }

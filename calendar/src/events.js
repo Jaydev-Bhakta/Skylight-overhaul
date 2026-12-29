@@ -71,6 +71,8 @@ export function occurrences(events, from, to) {
       list.push({ ...event, from: day, to: addDays(day, length) });
     }
   }
-  return list.sort((a, b) => a.from.localeCompare(b.from) || (a.start || '').localeCompare(b.start || '')
-    || (a.title.en || a.title.gu).localeCompare(b.title.en || b.title.gu));
+  return list.sort(byTime);
 }
+
+export const byTime = (a, b) => a.from.localeCompare(b.from) || (a.start || '').localeCompare(b.start || '')
+  || (a.title.en || a.title.gu).localeCompare(b.title.en || b.title.gu);

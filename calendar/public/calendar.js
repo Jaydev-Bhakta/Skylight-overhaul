@@ -68,7 +68,7 @@ const LONG = { weekday: 'long', month: 'long', day: 'numeric' };
 const SHORT = { month: 'short', day: 'numeric' };
 
 function titleOf(event) {
-  return event.title[lang] || event.title.en || event.title.gu || t(`kind.${event.kind}`);
+  return event.title[lang] || event.title.en || event.title.gu || t(event.kind ? `kind.${event.kind}` : 'untitled');
 }
 const peopleOf = (event) => family.profiles.filter((p) => event.people.includes(p.id));
 const colorOf = (event) => (peopleOf(event).length === 1 ? peopleOf(event)[0].color : EVERYONE_COLOR);
@@ -159,7 +159,8 @@ function dayCell(date, lines) {
 }
 
 function eventCard(event) {
-  const card = el('button', 'event');
+  // Events from Google and Apple are changed there, not here.
+  const card = el(event.source ? 'div' : 'button', 'event');
   card.style.borderLeftColor = colorOf(event);
   const title = el('span', 'event-title');
   if (event.kind) title.appendChild(icon(event.kind, 24));
@@ -171,7 +172,9 @@ function eventCard(event) {
   const names = peopleOf(event).map((p) => p.name[lang]).join(', ');
   if (names) card.appendChild(el('span', 'event-who', names));
   if (event.note) card.appendChild(el('span', 'event-note', event.note));
-  card.onclick = () => openForm(event);
+  if (event.place) card.appendChild(el('span', 'event-note', event.place));
+  if (event.source) card.appendChild(el('span', 'event-source', t('from', { name: event.source })));
+  else card.onclick = () => openForm(event);
   return card;
 }
 
@@ -234,6 +237,7 @@ function draw() {
   $('add').textContent = '';
   $('add').appendChild(icon('plus', 26));
   $('add').appendChild(el('span', '', t('add')));
+  $('connect').textContent = t('connect');
 }
 
 // ---- Add and edit ----
@@ -245,6 +249,133 @@ function closeSheet() {
   returnFocus?.focus?.();
 }
 
+function field(label, control, className) {
+  const box = el('label', `field ${className || ''}`);
+  box.appendChild(el('span', 'label', label));
+  box.appendChild(control);
+  return box;
+}
+
+function textBox(tag, value, max, onInput) {
+  const box = el(tag);
+  box.value = value;
+  box.maxLength = max;
+  box.oninput = () => onInput(box.value);
+  return box;
+}
+
+function dateBox(value, onPick, optional) {
+  const holder = el('span', 'date-box');
+  const box = el('input');
+  box.type = 'date';
+  box.min = '1900-01-01';
+  box.max = '2199-12-31';
+  box.value = value || '';
+  // The browser's own date box follows the device's language, so the date is spelled out below it.
+  const caption = el('span', 'caption');
+  const spell = () => { caption.textContent = box.value ? showDate(box.value, { ...LONG, year: 'numeric' }) : ''; };
+  spell();
+  box.oninput = () => { onPick(box.value); spell(); };
+  box.required = !optional;
+  holder.appendChild(box);
+  holder.appendChild(caption);
+  return holder;
+}
+
+function timeBox(value, emptyWord, onPick) {
+  const box = el('select');
+  box.appendChild(new Option(emptyWord, ''));
+  const times = [];
+  for (let i = 0; i < 96; i += 1) times.push(`${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
+  if (value && !times.includes(value)) times.push(value);
+  times.sort().forEach((time) => box.appendChild(new Option(showTime(time), time)));
+  box.value = value || '';
+  box.onchange = () => onPick(box.value || null);
+  return box;
+}
+
+function choices(label, options, isOn, toggle) {
+  const box = el('div', 'field wide');
+  const name = el('span', 'label', label);
+  const row = el('div', 'choices');
+  row.setAttribute('role', 'group');
+  row.setAttribute('aria-label', label);
+  const buttons = options.map((option) => {
+    const button = el('button', 'choice');
+    if (option.icon) button.appendChild(icon(option.icon, 22));
+    if (option.color) {
+      const dot = el('span', 'dot');
+      dot.style.background = option.color;
+      button.appendChild(dot);
+    }
+    button.appendChild(el('span', '', option.name));
+    button.onclick = () => { toggle(option.id); mark(); button.dispatchEvent(new Event('input', { bubbles: true })); };
+    row.appendChild(button);
+    return button;
+  });
+  const mark = () => buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(isOn(options[i].id))));
+  mark();
+  box.appendChild(name);
+  box.appendChild(row);
+  return box;
+}
+
+function peopleChoices(draft) {
+  return choices(t('form.people'), [{ id: null, name: t('everyone'), color: EVERYONE_COLOR },
+    ...family.profiles.map((p) => ({ id: p.id, name: p.name[lang], color: p.color }))],
+  (id) => (id ? draft.people.includes(id) : !draft.people.length),
+  (id) => {
+    if (!id) draft.people = [];
+    else if (draft.people.includes(id)) draft.people = draft.people.filter((p) => p !== id);
+    else draft.people.push(id);
+  });
+}
+
+// The window over the page that every form uses. A redraw keeps the place it was scrolled to.
+function showSheet({ title, fields, error, foot, onSubmit, onInput }) {
+  const sheet = $('sheet');
+  const scroll = sheet.querySelector('.fields')?.scrollTop || 0;
+  sheet.textContent = '';
+  const form = el('form', 'form');
+  form.noValidate = true;
+  form.setAttribute('role', 'dialog');
+  form.setAttribute('aria-modal', 'true');
+  form.setAttribute('aria-labelledby', 'form-title');
+  form.onsubmit = (e) => { e.preventDefault(); onSubmit(); };
+
+  const head = el('div', 'form-head');
+  const heading = el('h2', '', title);
+  heading.id = 'form-title';
+  heading.tabIndex = -1;
+  head.appendChild(heading);
+  const close = el('button', 'round');
+  close.onclick = closeSheet;
+  close.appendChild(icon('close', 26));
+  close.setAttribute('aria-label', t('close'));
+  head.appendChild(close);
+  form.appendChild(head);
+  form.appendChild(fields);
+  form.addEventListener('input', () => { onInput(); form.querySelector('.error')?.remove(); });
+  if (error) {
+    const box = el('p', 'error', t(`error.${error}`));
+    box.setAttribute('role', 'alert');
+    form.appendChild(box);
+  }
+  form.appendChild(foot);
+  sheet.appendChild(form);
+  sheet.hidden = false;
+  fields.scrollTop = scroll;
+  heading.focus({ preventScroll: true });
+}
+
+const send = (method, url, body) => call(url, {
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
+const errorOf = (err) => (words.en[`error.${err.code}`] ? err.code : 'server');
+const myZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 function openForm(event) {
   returnFocus = document.activeElement;
   // Editing one day of a repeating event edits the whole series, so the form shows the series' own first day.
@@ -255,95 +386,20 @@ function openForm(event) {
   let busy = false;
   let deleting = false;
 
-  function field(label, control, className) {
-    const box = el('label', `field ${className || ''}`);
-    box.appendChild(el('span', 'label', label));
-    box.appendChild(control);
-    return box;
-  }
-
-  function textBox(tag, value, max, onInput) {
-    const box = el(tag);
-    box.value = value;
-    box.maxLength = max;
-    box.oninput = () => onInput(box.value);
-    return box;
-  }
-
-  function dateBox(value, onPick, optional) {
-    const holder = el('span', 'date-box');
-    const box = el('input');
-    box.type = 'date';
-    box.min = '1900-01-01';
-    box.max = '2199-12-31';
-    box.value = value || '';
-    // The browser's own date box follows the device's language, so the date is spelled out below it.
-    const caption = el('span', 'caption');
-    const spell = () => { caption.textContent = box.value ? showDate(box.value, { ...LONG, year: 'numeric' }) : ''; };
-    spell();
-    box.oninput = () => { onPick(box.value); spell(); };
-    box.required = !optional;
-    holder.appendChild(box);
-    holder.appendChild(caption);
-    return holder;
-  }
-
-  function timeBox(value, emptyWord, onPick) {
-    const box = el('select');
-    box.appendChild(new Option(emptyWord, ''));
-    const times = [];
-    for (let i = 0; i < 96; i += 1) times.push(`${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
-    if (value && !times.includes(value)) times.push(value);
-    times.sort().forEach((time) => box.appendChild(new Option(showTime(time), time)));
-    box.value = value || '';
-    box.onchange = () => onPick(box.value || null);
-    return box;
-  }
-
-  function choices(label, options, isOn, toggle) {
-    const box = el('div', 'field wide');
-    const name = el('span', 'label', label);
-    const row = el('div', 'choices');
-    row.setAttribute('role', 'group');
-    row.setAttribute('aria-label', label);
-    const buttons = options.map((option) => {
-      const button = el('button', 'choice');
-      if (option.icon) button.appendChild(icon(option.icon, 22));
-      if (option.color) {
-        const dot = el('span', 'dot');
-        dot.style.background = option.color;
-        button.appendChild(dot);
-      }
-      button.appendChild(el('span', '', option.name));
-      button.onclick = () => { toggle(option.id); mark(); button.dispatchEvent(new Event('input', { bubbles: true })); };
-      row.appendChild(button);
-      return button;
-    });
-    const mark = () => buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(isOn(options[i].id))));
-    mark();
-    box.appendChild(name);
-    box.appendChild(row);
-    return box;
-  }
-
   async function submit(method, body) {
     if (busy) return;
     busy = true;
     error = null;
     render();
     try {
-      await call(`/api/events${event ? `/${event.id}` : ''}`, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
+      await send(method, `/api/events${event ? `/${event.id}` : ''}`, body);
       closeSheet();
       if (method === 'POST') goTo(draft.date);
       refresh();
     } catch (err) {
       busy = false;
       deleting = false;
-      error = words.en[`error.${err.code}`] ? err.code : 'server';
+      error = errorOf(err);
       render();
       if (error === 'missing') refresh();
     }
@@ -357,30 +413,6 @@ function openForm(event) {
   }
 
   function render() {
-    const sheet = $('sheet');
-    const scroll = sheet.firstChild?.querySelector('.fields')?.scrollTop || 0;
-    sheet.textContent = '';
-    const form = el('form', 'form');
-    form.noValidate = true;
-    form.setAttribute('role', 'dialog');
-    form.setAttribute('aria-modal', 'true');
-    form.setAttribute('aria-labelledby', 'form-title');
-    form.onsubmit = (e) => {
-      e.preventDefault();
-      submit(event ? 'PUT' : 'POST', { ...draft, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
-    };
-
-    const head = el('div', 'form-head');
-    const heading = el('h2', '', t(event ? 'edit' : 'add'));
-    heading.id = 'form-title';
-    heading.tabIndex = -1;
-    head.appendChild(heading);
-    const close = button('round', '', closeSheet);
-    close.appendChild(icon('close', 26));
-    close.setAttribute('aria-label', t('close'));
-    head.appendChild(close);
-    form.appendChild(head);
-
     const fields = el('div', 'fields');
     if (event?.repeat) fields.appendChild(el('p', 'hint wide', t('form.editsAll')));
     fields.appendChild(choices(t('kind.label'), [...KINDS.map((k) => ({ id: k, name: t(`kind.${k}`), icon: k })), { id: null, name: t('kind.none') }],
@@ -411,14 +443,7 @@ function openForm(event) {
     fields.appendChild(endField);
 
     if (family.profiles.length) {
-      fields.appendChild(choices(t('form.people'), [{ id: null, name: t('everyone'), color: EVERYONE_COLOR },
-        ...family.profiles.map((p) => ({ id: p.id, name: p.name[lang], color: p.color }))],
-      (id) => (id ? draft.people.includes(id) : !draft.people.length),
-      (id) => {
-        if (!id) draft.people = [];
-        else if (draft.people.includes(id)) draft.people = draft.people.filter((p) => p !== id);
-        else draft.people.push(id);
-      }));
+      fields.appendChild(peopleChoices(draft));
     }
 
     const untilField = field(t('form.repeatUntil'), dateBox(draft.repeatUntil, (v) => { draft.repeatUntil = v || null; }, true));
@@ -433,14 +458,7 @@ function openForm(event) {
     fields.appendChild(field(t('form.repeat'), repeat));
     fields.appendChild(untilField);
     fields.appendChild(field(t('form.note'), textBox('textarea', draft.note, 1000, (v) => { draft.note = v; }), 'wide'));
-    form.appendChild(fields);
 
-    form.addEventListener('input', () => { error = null; form.querySelector('.error')?.remove(); });
-    if (error) {
-      const box = el('p', 'error', t(`error.${error}`));
-      box.setAttribute('role', 'alert');
-      form.appendChild(box);
-    }
     const foot = el('div', 'form-foot');
     if (deleting) {
       foot.appendChild(el('span', 'question', t(event.repeat ? 'delete.which' : 'delete.sure')));
@@ -454,15 +472,119 @@ function openForm(event) {
       save.type = 'submit';
       foot.appendChild(save);
     }
-    form.appendChild(foot);
-    sheet.appendChild(form);
-    sheet.hidden = false;
-    fields.scrollTop = scroll;
-    heading.focus({ preventScroll: true });
+    showSheet({
+      title: t(event ? 'edit' : 'add'),
+      fields,
+      error,
+      foot,
+      onInput: () => { error = null; },
+      onSubmit: () => submit(event ? 'PUT' : 'POST', { ...draft, timeZone: myZone() }),
+    });
   }
 
   sheetIsOpen = render;
   render();
+}
+
+// ---- Connected calendars ----
+
+function openCalendars() {
+  returnFocus = document.activeElement;
+  const draft = { kind: 'google', url: '', name: '', people: [] };
+  let calendars = null;
+  let error = null;
+  let busy = false;
+  let removing = null;
+
+  async function attempt(work) {
+    if (busy) return;
+    busy = true;
+    error = null;
+    render();
+    try {
+      await work();
+      calendars = (await call('/api/calendars')).calendars;
+      refresh();
+    } catch (err) {
+      error = errorOf(err);
+    }
+    busy = false;
+    removing = null;
+    if (sheetIsOpen === render) render();
+  }
+
+  function row(calendar) {
+    const box = el('div', 'connected wide');
+    const text = el('div', 'connected-text');
+    text.appendChild(el('strong', '', calendar.name));
+    const names = family.profiles.filter((p) => calendar.people.includes(p.id)).map((p) => p.name[lang]).join(', ') || t('everyone');
+    text.appendChild(el('span', 'muted', `${t(`source.${calendar.kind}`)} · ${names}`));
+    const at = new Date(calendar.updated);
+    const day = [at.getFullYear(), at.getMonth() + 1, at.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+    const clock = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+    const updated = `${showDate(day, SHORT)}, ${showTime(clock)}`;
+    text.appendChild(el('span', calendar.failed ? 'failed' : 'muted', t(calendar.failed ? 'connected.failed' : 'connected.updated', { when: updated })));
+    box.appendChild(text);
+    const sure = removing === calendar.id;
+    const remove = el('button', sure ? 'danger' : 'pill', t(sure ? 'disconnect.sure' : 'disconnect'));
+    remove.disabled = busy;
+    remove.onclick = () => {
+      if (sure) attempt(() => send('DELETE', `/api/calendars/${calendar.id}`, {}));
+      else { removing = calendar.id; render(); }
+    };
+    box.appendChild(remove);
+    return box;
+  }
+
+  function render() {
+    const fields = el('div', 'fields');
+    fields.appendChild(el('p', 'hint wide', t('connect.about')));
+    (calendars || []).forEach((c) => fields.appendChild(row(c)));
+    fields.appendChild(el('h3', 'wide', t('connect.new')));
+    const steps = el('ol', 'steps wide');
+    const showSteps = () => {
+      steps.textContent = '';
+      ['1', '2', '3'].forEach((n) => steps.appendChild(el('li', '', t(`steps.${draft.kind}.${n}`))));
+    };
+    showSteps();
+    fields.appendChild(choices(t('connect.kind'), ['google', 'apple'].map((k) => ({ id: k, name: t(`source.${k}`) })),
+      (id) => draft.kind === id, (id) => { draft.kind = id; showSteps(); }));
+    fields.appendChild(steps);
+    const link = textBox('input', draft.url, 2000, (v) => { draft.url = v; });
+    link.autocomplete = 'off';
+    link.spellcheck = false;
+    fields.appendChild(field(t('connect.link'), link, 'wide'));
+    fields.appendChild(el('p', 'hint wide', t('connect.private')));
+    fields.appendChild(field(t('connect.name'), textBox('input', draft.name, 60, (v) => { draft.name = v; }), 'wide'));
+    if (family.profiles.length) fields.appendChild(peopleChoices(draft));
+
+    const foot = el('div', 'form-foot');
+    const done = el('button', 'pill', t('close'));
+    done.onclick = closeSheet;
+    foot.appendChild(done);
+    const save = el('button', 'primary', t(busy ? 'connect.busy' : 'connect.save'));
+    save.type = 'submit';
+    save.disabled = busy;
+    foot.appendChild(save);
+    showSheet({
+      title: t('connect'),
+      fields,
+      error,
+      foot,
+      onInput: () => { error = null; },
+      onSubmit: () => attempt(async () => {
+        await send('POST', '/api/calendars', { ...draft, timeZone: myZone() });
+        Object.assign(draft, { url: '', name: '', people: [] });
+      }),
+    });
+  }
+
+  sheetIsOpen = render;
+  render();
+  call('/api/calendars').then((got) => {
+    calendars ||= got.calendars;
+    if (sheetIsOpen === render && calendars.length) render();
+  }).catch(() => { error = 'server'; if (sheetIsOpen === render) render(); });
 }
 
 // ---- Start ----
@@ -504,6 +626,7 @@ async function start() {
   $('next').onclick = () => goTo(addMonths(month, 1));
   $('today').onclick = () => goTo(today);
   $('add').onclick = () => openForm(null);
+  $('connect').onclick = openCalendars;
   window.addEventListener('resize', () => { drawn = ''; draw(); });
   draw();
   refresh();

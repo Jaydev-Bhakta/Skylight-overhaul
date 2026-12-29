@@ -57,9 +57,10 @@ Edit the names, colors and starting language, then run `docker compose restart h
 
 The calendar starts with the hub and has its own tile and home screen card. Tap a day to see it, and tap **Add event** to add to it. Events can last several days, repeat, belong to one or more people, and have a title in both languages.
 
+- **Google and Apple calendars:** tap **Google and Apple calendars** and follow the steps there for each calendar. Their events show here read-only and update every 15 minutes. Anyone who has a calendar's link can see that calendar, so paste links only on that screen. They stay on the server and are never shown again.
 - **Port:** it uses port 8102. If that is taken, put `CALENDAR_PORT=8103` (or any free port) in `.env`.
 - **Time zone:** the home screen card uses the time zone of the first device that adds an event. To set it yourself, put a line such as `FAMILY_TIMEZONE=America/Chicago` in `.env`.
-- **Back up:** events are kept on the server in one file. This copies it to the current folder, where git ignores it:
+- **Back up:** events added here are kept on the server in one file. This copies it to the current folder, where git ignores it. Connected calendars are not in it:
 
   ```sh
   docker compose cp calendar:/data/calendar.json calendar-backup.json
@@ -82,9 +83,9 @@ Hub text lives in `hub/locales/en.json` and `hub/locales/gu.json`, and calendar 
 
 ## Development
 
-Needs Node 22 or later. There is nothing to install.
+Needs Node 22 or later. Only the calendar has something to install.
 
 ```sh
 (cd hub && npm test)
-(cd calendar && npm test)
+(cd calendar && npm ci && npm test)
 ```

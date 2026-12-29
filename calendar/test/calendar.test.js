@@ -5,16 +5,21 @@ import os from 'node:os';
 import path from 'node:path';
 import { cleanEvent, occurrences, KINDS } from '../src/events.js';
 import { EventStore } from '../src/store.js';
-import { createCalendar, widget } from '../src/server.js';
+import { createCalendar, widget as card } from '../src/server.js';
+import { Feeds, mergeDoubles, readLink } from '../src/feeds.js';
+import { parseCalendar, calendarOccurrences } from '../src/ical.js';
 import { addMonths, timeText } from '../public/dates.js';
 
 const make = (extra = {}) => ({ id: 'a', ...cleanEvent({ title: { en: 'Dinner' }, date: '2027-01-31', ...extra }) });
 const days = (event, from, to) => occurrences([event], from, to).map((e) => e.from);
+const widget = (events, now) => card(occurrences(events, now.date, '2027-02-14'), now);
 const folder = () => mkdtemp(path.join(os.tmpdir(), 'calendar-'));
 
 async function run(t, options = {}) {
-  const store = await new EventStore(await folder()).load();
-  const server = createCalendar({ store, family: async () => ({ gujaratiDigits: true, profiles: [] }), ...options });
+  const dir = await folder();
+  const store = await new EventStore(dir).load();
+  const feeds = await new Feeds(dir, options.fetchFn).load();
+  const server = createCalendar({ store, feeds, family: async () => ({ gujaratiDigits: true, profiles: [] }), ...options });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   t.after(() => server.close());
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -22,7 +27,7 @@ async function run(t, options = {}) {
     const res = await fetch(base + url, { method, headers, body: body && JSON.stringify(body) });
     return { code: res.status, body: await res.json() };
   };
-  return { store, call };
+  return { store, feeds, dir, call };
 }
 
 test('events that make no sense are refused with a reason', () => {
@@ -57,7 +62,7 @@ test('a long event shows on a range that starts in its middle', () => {
 });
 
 test('the home screen card shows what is next, in both languages', () => {
-  const now = { today: '2027-01-31', time: '12:00' };
+  const now = { date: '2027-01-31', time: '12:00' };
   const { lines } = widget([
     { ...make({ title: { en: 'Breakfast' }, start: '08:00', end: '09:00' }) },
     { ...make({ title: { en: 'Dinner', gu: 'જમણ' }, start: '18:30' }) },
@@ -122,4 +127,113 @@ test('every word exists in both languages', async () => {
   const vars = (s) => (s.match(/\{\w+\}/g) || []).sort();
   for (const key of Object.keys(en)) assert.deepEqual(vars(en[key]), vars(gu[key]), key);
   for (const kind of KINDS) assert.ok(en[`kind.${kind}`], kind);
+});
+
+// ---- Google and Apple calendars ----
+
+const ZONE = `BEGIN:VTIMEZONE
+TZID:Home Zone
+BEGIN:DAYLIGHT
+TZOFFSETFROM:-0600
+TZOFFSETTO:-0500
+DTSTART:20070311T020000
+RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU
+END:DAYLIGHT
+BEGIN:STANDARD
+TZOFFSETFROM:-0500
+TZOFFSETTO:-0600
+DTSTART:20071104T020000
+RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU
+END:STANDARD
+END:VTIMEZONE`;
+const ics = (...events) => ['BEGIN:VCALENDAR', 'VERSION:2.0', ZONE, ...events.map((e) => `BEGIN:VEVENT\n${e}\nEND:VEVENT`), 'END:VCALENDAR'].join('\n').replace(/\n/g, '\r\n');
+const read = (text, from = '2027-01-01', to = '2027-12-31') => calendarOccurrences(parseCalendar(text), from, to, 'America/Chicago');
+const GOOGLE = 'https://calendar.google.com/calendar/ical/me%40example.com/private-abc123/basic.ics';
+const APPLE = 'webcal://p12-caldav.icloud.com/published/2/abcdef';
+const answer = (text) => async () => new Response(text);
+
+test('times from other calendars show on the family clock', () => {
+  const times = (e) => read(ics(`UID:1\nSUMMARY:x\n${e}`)).map((o) => [o.from, o.start, o.to, o.end]);
+  assert.deepEqual(times('DTSTART:20270105T020000Z\nDTEND:20270105T030000Z'), [['2027-01-04', '20:00', '2027-01-04', '21:00']]);
+  assert.deepEqual(times('DTSTART;TZID=Home Zone:20270701T090000\nDTEND;TZID=Home Zone:20270701T093000'), [['2027-07-01', '09:00', '2027-07-01', '09:30']]);
+  // A zone that is named but not described in the file.
+  assert.deepEqual(times('DTSTART;TZID=America/New_York:20270701T090000\nDURATION:PT1H'), [['2027-07-01', '08:00', '2027-07-01', '09:00']]);
+  assert.deepEqual(times('DTSTART;VALUE=DATE:20270704\nDTEND;VALUE=DATE:20270706'), [['2027-07-04', null, '2027-07-05', null]]);
+  assert.deepEqual(times('DTSTART;VALUE=DATE:20270704'), [['2027-07-04', null, '2027-07-04', null]]);
+  assert.deepEqual(times('DTSTART;TZID=Home Zone:20270701T200000\nDTEND;TZID=Home Zone:20270702T000000'), [['2027-07-01', '20:00', '2027-07-01', null]]);
+});
+
+test('repeating events keep their clock time, skipped days and moved days', () => {
+  const text = ics(
+    'UID:1\nSUMMARY:Class\nDTSTART;TZID=Home Zone:20270301T180000\nDTEND;TZID=Home Zone:20270301T190000\nRRULE:FREQ=WEEKLY;COUNT=5\nEXDATE;TZID=Home Zone:20270308T180000',
+    // Moved from March 15 to April 20, after the series has ended, and March 22 was cancelled.
+    'UID:1\nSUMMARY:Class (moved)\nRECURRENCE-ID:20270315T230000Z\nDTSTART;TZID=Home Zone:20270420T100000\nDTEND;TZID=Home Zone:20270420T110000',
+    'UID:1\nSUMMARY:Class\nSTATUS:CANCELLED\nRECURRENCE-ID;TZID=Home Zone:20270322T180000\nDTSTART;TZID=Home Zone:20270322T180000',
+  );
+  assert.deepEqual(read(text).map((o) => [o.from, o.start, o.title.en]).sort(), [
+    ['2027-03-01', '18:00', 'Class'], ['2027-03-29', '18:00', 'Class'], ['2027-04-20', '10:00', 'Class (moved)'],
+  ]);
+  assert.deepEqual(read(text, '2027-04-01', '2027-04-30').map((o) => o.from), ['2027-04-20']);
+});
+
+test('endless and broken events do not get in the way', () => {
+  const text = ics(
+    'UID:1\nSUMMARY:Birthday\nDTSTART;VALUE=DATE:19800510\nRRULE:FREQ=YEARLY',
+    'UID:2\nSUMMARY:Never\nDTSTART:20260101T000000Z\nRRULE:FREQ=SECONDLY',
+    'UID:3\nSUMMARY:No start',
+  );
+  assert.deepEqual(read(text).map((o) => [o.from, o.title.en]), [['2027-05-10', 'Birthday']]);
+});
+
+test('only Google and Apple calendar links are accepted', () => {
+  assert.equal(readLink(GOOGLE).kind, 'google');
+  assert.equal(readLink(APPLE).url.protocol, 'https:');
+  for (const bad of ['', 'http://192.168.1.1/x', 'https://calendar.google.com.evil.example/calendar/ical/x', 'https://calendar.google.com/calendar/embed?src=x',
+    'https://user@p1-caldav.icloud.com/published/2/x', 'https://evilicloud.com/published/2/x', 'file:///etc/passwd']) assert.equal(readLink(bad), null, bad);
+});
+
+test('a calendar can be connected and disconnected, and its link stays on the server', async (t) => {
+  const { call, dir } = await run(t, { fetchFn: answer(ics('UID:1\nSUMMARY:Flight\nDTSTART:20270105T020000Z')), now: () => new Date('2027-01-04T12:00:00Z') });
+  const added = await call('POST', '/api/calendars', { url: GOOGLE, name: 'Work', people: ['me'], timeZone: 'America/Chicago' });
+  assert.equal(added.code, 200);
+  const list = await call('GET', '/api/calendars');
+  assert.equal(list.body.calendars[0].name, 'Work');
+  assert.ok(!JSON.stringify([added, list]).includes('abc123'));
+
+  const events = async () => (await call('GET', '/api/events?from=2027-01-01&to=2027-01-31')).body.events;
+  const [flight] = await events();
+  assert.deepEqual([flight.from, flight.start, flight.source, flight.people], ['2027-01-04', '20:00', 'Work', ['me']]);
+  assert.equal((await call('GET', '/widget')).body.lines[0].detail.en, 'Today, 8:00 PM');
+  assert.equal((await call('POST', '/api/calendars', { url: GOOGLE, name: 'Again' })).body.error, 'twice');
+
+  // After a restart without internet, the last copy is still there.
+  const offline = await new Feeds(dir, async () => { throw new TypeError('fetch failed'); }).load();
+  await offline.refresh();
+  assert.equal(offline.list()[0].failed, true);
+  assert.equal(offline.occurrences('2027-01-01', '2027-01-31', 'UTC').length, 1);
+
+  assert.equal((await call('DELETE', `/api/calendars/${added.body.id}`, {})).code, 200);
+  assert.deepEqual(await events(), []);
+});
+
+test('links that fail are refused, and redirects cannot leave Google or Apple', async (t) => {
+  const visited = [];
+  const { call } = await run(t, {
+    fetchFn: async (url) => {
+      visited.push(url);
+      return url === GOOGLE ? new Response(null, { status: 302, headers: { location: 'http://192.168.1.1/' } }) : new Response('<html>Sign in</html>');
+    },
+  });
+  const error = async (url, name = 'x') => (await call('POST', '/api/calendars', { url, name })).body.error;
+  assert.equal(await error('http://192.168.1.1/'), 'link');
+  assert.equal(await error(GOOGLE, ''), 'name');
+  assert.equal(await error(GOOGLE), 'read');
+  assert.equal(await error(APPLE), 'read');
+  assert.deepEqual(visited, [GOOGLE, APPLE.replace('webcal', 'https')]);
+});
+
+test('an event that is in two calendars shows once', () => {
+  const event = (people, source) => ({ uid: '1', title: { en: 'Dinner', gu: '' }, from: '2027-01-01', to: '2027-01-01', start: null, people, source });
+  assert.deepEqual(mergeDoubles([event(['me'], 'Mine'), event(['mom'], 'Hers')]).map((e) => [e.people, e.source]), [[['me', 'mom'], 'Mine, Hers']]);
+  assert.deepEqual(mergeDoubles([event(['me'], 'Mine'), event([], 'All')])[0].people, []);
 });

@@ -4,7 +4,8 @@ COPY package.json ./
 COPY src ./src
 COPY public ./public
 COPY locales ./locales
-RUN mkdir /data && chown node:node /data
+# Some servers clone with private file modes; the hub runs as a normal user and must still read these.
+RUN chmod -R a+rX /app && mkdir /data && chown node:node /data
 USER node
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1

@@ -16,6 +16,24 @@ docker compose up -d --build
 
 Open `http://<server name or address>:8080` from any device on the home network. If port 8080 is taken, put `HUB_PORT=8090` (or any free port) in a file named `.env` and run the command again.
 
+### On ZimaOS
+
+ZimaOS keeps its system folders read-only and only lets the administrator write to `/DATA`, so the commands are a little different. In a terminal on the server:
+
+```sh
+sudo git clone https://github.com/Jaydev-Bhakta/Skylight-overhaul.git /DATA/AppData/skylight-hub
+cd /DATA/AppData/skylight-hub
+sudo env DOCKER_CONFIG=/DATA/.docker docker compose up -d --build
+```
+
+Put `sudo env DOCKER_CONFIG=/DATA/.docker` in front of every other `docker` command on this page, and `sudo` in front of `cp`. If it says the port is already allocated, pick another one and run the last command again:
+
+```sh
+echo "HUB_PORT=8090" | sudo tee .env
+```
+
+### Try the sample app
+
 To see an app appear by itself, start the sample and watch the home screen:
 
 ```sh

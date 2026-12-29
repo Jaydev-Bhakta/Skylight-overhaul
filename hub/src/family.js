@@ -36,8 +36,8 @@ export async function loadFamily(file) {
   try {
     text = await readFile(file, 'utf8');
   } catch (err) {
-    if (err.code !== 'ENOENT') throw err;
-    console.log(`No ${file} yet, using the example profiles.`);
+    if (err.code === 'ENOENT') console.log(`No ${file} yet, using the example profiles.`);
+    else console.error(`Could not read ${file} (${err.code}). Make it readable with: chmod 644 config/family.json`);
     return parseFamily(DEFAULTS);
   }
   try {

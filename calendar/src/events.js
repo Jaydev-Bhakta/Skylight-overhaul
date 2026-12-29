@@ -1,6 +1,7 @@
 // What an event looks like, and which days it falls on.
 import { dayNumber, addDays, addMonths, dateOf } from '../public/dates.js';
 
+// Puja and school are no longer offered in the form, but events saved with them still work.
 export const KINDS = ['birthday', 'gathering', 'puja', 'doctor', 'travel', 'school', 'reminder'];
 // Shortest gap between two repeats, in days: an event may not run into its own next one.
 const GAP = { daily: 1, weekly: 7, monthly: 28, yearly: 365 };

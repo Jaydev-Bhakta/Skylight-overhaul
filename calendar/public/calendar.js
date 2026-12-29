@@ -2,7 +2,7 @@
 import { addDays, addMonths, dayNumber, weekday, dateText, timeText } from './dates.js';
 
 const REFRESH_MS = 30000;
-const KINDS = ['birthday', 'gathering', 'puja', 'doctor', 'travel', 'school', 'reminder'];
+const KINDS = ['birthday', 'gathering', 'doctor', 'travel', 'reminder'];
 const REPEATS = ['none', 'daily', 'weekly', 'monthly', 'yearly'];
 const EVERYONE_COLOR = '#334155';
 const ICONS = {
@@ -415,7 +415,9 @@ function openForm(event) {
   function render() {
     const fields = el('div', 'fields');
     if (event?.repeat) fields.appendChild(el('p', 'hint wide', t('form.editsAll')));
-    fields.appendChild(choices(t('kind.label'), [...KINDS.map((k) => ({ id: k, name: t(`kind.${k}`), icon: k })), { id: null, name: t('kind.none') }],
+    // An event saved with a type that is no longer offered keeps it until someone picks another.
+    const kinds = event?.kind && !KINDS.includes(event.kind) ? [...KINDS, event.kind] : KINDS;
+    fields.appendChild(choices(t('kind.label'), [...kinds.map((k) => ({ id: k, name: t(`kind.${k}`), icon: k })), { id: null, name: t('kind.none') }],
       (id) => draft.kind === id, (id) => { draft.kind = id; }));
     // The language on screen comes first.
     (lang === 'gu' ? ['gu', 'en'] : ['en', 'gu']).forEach((l) => {

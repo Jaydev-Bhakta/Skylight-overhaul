@@ -10,6 +10,7 @@ const DEFAULTS = {
     { id: 'me', name: { en: 'Me', gu: 'હું' }, color: '#1D4ED8', lang: 'en' },
     { id: 'mom', name: { en: 'Mom', gu: 'મમ્મી' }, color: '#C2410C', lang: 'gu' },
     { id: 'dad', name: { en: 'Dad', gu: 'પપ્પા' }, color: '#0F5E59', lang: 'gu' },
+    { id: 'sister', name: { en: 'Sister', gu: 'બહેન' }, color: '#7E22CE', lang: 'en' },
   ],
 };
 

@@ -30,6 +30,33 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks: [docker-api]
 
+  calendar:
+    build: ./calendar
+    image: family-calendar
+    restart: unless-stopped
+    init: true
+    environment:
+      FAMILY_TIMEZONE: ${FAMILY_TIMEZONE:-}
+    ports:
+      - "${CALENDAR_PORT:-8102}:3000"
+    volumes:
+      - calendar:/data
+    networks: [apps]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    labels:
+      hub.enable: "true"
+      hub.id: calendar
+      hub.name.en: Calendar
+      hub.name.gu: કેલેન્ડર
+      hub.icon: calendar
+      hub.color: "#1D4ED8"
+      hub.order: "10"
+      hub.port: "3000"
+      hub.lang: "true"
+      hub.widget: /widget
+
 networks:
   # Apps join this network so the hub can fetch their home screen cards.
   apps:
@@ -39,3 +66,4 @@ networks:
 
 volumes:
   data:
+  calendar:

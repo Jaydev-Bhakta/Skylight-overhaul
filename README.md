@@ -2,7 +2,7 @@
 
 One home screen for the whole family, running on your own server. It opens on a wall tablet, phones and laptops, switches between English and Gujarati with one tap, and shows new apps on its own when you start them in Docker.
 
-This is the first version: the home screen, the language switch and app discovery. Family apps (calendar, home control, food, workouts, family tree) are separate containers that come next.
+It has the home screen, the language switch, app discovery and the family calendar. The other family apps (home control, food, workouts, family tree) come next, each in its own container.
 
 ## Start it
 
@@ -53,17 +53,31 @@ Edit the names, colors and starting language, then run `docker compose restart h
 
 `config/family.json` and `.env` are ignored by git, because this repository is public. Keep family details and home network settings in those two files only.
 
+## Family calendar
+
+The calendar starts with the hub and has its own tile and home screen card. Tap a day to see it, and tap **Add event** to add to it. Events can last several days, repeat, belong to one or more people, and have a title in both languages.
+
+- **Port:** it uses port 8102. If that is taken, put `CALENDAR_PORT=8103` (or any free port) in `.env`.
+- **Time zone:** the home screen card uses the time zone of the first device that adds an event. To set it yourself, put a line such as `FAMILY_TIMEZONE=America/Chicago` in `.env`.
+- **Back up:** events are kept on the server in one file. This copies it to the current folder, where git ignores it:
+
+  ```sh
+  docker compose cp calendar:/data/calendar.json calendar-backup.json
+  ```
+
+After changing `.env`, run `docker compose up -d`.
+
 ## Add an app
 
 Put a few labels on its container. See [docs/adding-an-app.md](docs/adding-an-app.md).
 
 ## Change the words
 
-Hub text lives in `hub/locales/en.json` and `hub/locales/gu.json`. Rebuild with `docker compose up -d --build` after a change. A test fails if a word is missing in either language.
+Hub text lives in `hub/locales/en.json` and `hub/locales/gu.json`, and calendar text in `calendar/locales`. Rebuild with `docker compose up -d --build` after a change. A test fails if a word is missing in either language.
 
 ## Security
 
-- There is no sign-in yet. Anyone on the home network can open the hub and pick any profile, and hiding an app from a profile only tidies the screen. Do not forward the port on your router.
+- There is no sign-in yet. Anyone on the home network can open the hub, pick any profile and change the calendar, and hiding an app from a profile only tidies the screen. Do not forward the port on your router.
 - The hub cannot control Docker. It reads container details through a proxy that refuses every change.
 
 ## Development
@@ -71,6 +85,6 @@ Hub text lives in `hub/locales/en.json` and `hub/locales/gu.json`. Rebuild with 
 Needs Node 22 or later. There is nothing to install.
 
 ```sh
-cd hub
-npm test
+(cd hub && npm test)
+(cd calendar && npm test)
 ```

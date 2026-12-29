@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F4F1EA">
+<title>Family hub</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/hub.css">
+</head>
+<body>
+<div id="offline" class="offline" role="status" hidden></div>
+
+<main id="home" class="home">
+  <header class="top">
+    <div class="when">
+      <div id="clock" class="clock"></div>
+      <div>
+        <div id="date" class="date"></div>
+        <div id="greeting" class="muted"></div>
+      </div>
+    </div>
+    <div class="who">
+      <div id="profiles" class="profiles" role="group"></div>
+      <button type="button" class="lang" data-lang-button></button>
+    </div>
+  </header>
+  <div id="cards" class="cards"></div>
+  <nav id="tiles" class="tiles"></nav>
+</main>
+
+<div id="app" class="app" hidden>
+  <header class="bar">
+    <button type="button" id="back" class="back"></button>
+    <h1 id="app-name"></h1>
+    <span id="app-note" class="muted"></span>
+    <button type="button" class="lang" data-lang-button></button>
+  </header>
+  <div id="frame-box" class="frame-box"></div>
+</div>
+
+<script src="/icons.js"></script>
+<script src="/hub.js"></script>
+</body>
+</html>

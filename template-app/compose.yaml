@@ -1,0 +1,26 @@
+# Copy this folder, change the names, then run: docker compose up -d --build
+# The labels are all the hub needs. See docs/adding-an-app.md for every label.
+name: hub-hello
+
+services:
+  hello:
+    build: .
+    restart: unless-stopped
+    init: true
+    ports:
+      - "8101:3000" # pick a free port on the left for each app
+    networks: [family-hub]
+    labels:
+      hub.enable: "true"
+      hub.id: hello
+      hub.name.en: Hello
+      hub.name.gu: નમસ્તે
+      hub.icon: star
+      hub.color: "#C2410C"
+      hub.port: "3000"
+      hub.lang: "true"
+      hub.widget: /widget
+
+networks:
+  family-hub:
+    external: true

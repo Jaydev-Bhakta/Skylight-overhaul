@@ -1,0 +1,4 @@
+# Private: family details and home network settings never go in this public repo.
+.env
+config/family.json
+node_modules/

@@ -87,5 +87,9 @@
   "error.read": "The calendar could not be read. Check the link and the server’s internet connection.",
   "error.name": "Add a name.",
   "error.twice": "That calendar is already connected.",
-  "error.tooMany": "No more calendars can be connected."
+  "error.tooMany": "No more calendars can be connected.",
+  "kind.bill": "Bill",
+  "kind.auto": "Automatic",
+  "type.title": "Event type",
+  "type.about": "This applies to every event with this title. Google or Apple is not changed."
 }

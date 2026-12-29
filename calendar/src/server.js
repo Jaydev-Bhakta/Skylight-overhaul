@@ -4,7 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { addDays, dayNumber, dateText, timeText } from '../public/dates.js';
-import { BadEvent, byTime, cleanEvent, occurrences } from './events.js';
+import { guessType, titleKey } from './types.js';
+import { BadEvent, byTime, cleanEvent, isKind, occurrences } from './events.js';
 import { EventStore } from './store.js';
 import { BadLink, Feeds, mergeDoubles } from './feeds.js';
 import { clockIn, goodZone } from './clock.js';
@@ -77,7 +78,15 @@ export function familyFrom(url) {
 
 export function createCalendar({ store, feeds, family, timeZone = null, now = () => new Date() }) {
   const zone = () => timeZone || store.timeZone || 'UTC';
-  const between = (from, to) => mergeDoubles([...occurrences(store.events, from, to), ...feeds.occurrences(from, to, zone())]).sort(byTime);
+  // "kind" is what someone chose and "type" is what to show.
+  function withType(event) {
+    const { types } = store;
+    const key = event.source && titleKey(event.title.en);
+    const kind = event.source ? (Object.hasOwn(types, key) ? types[key] : null) : event.kind;
+    return { ...event, kind, type: kind === 'none' ? null : kind || guessType(event.title.en, event.title.gu, event.source) };
+  }
+  const between = (from, to) => mergeDoubles([...occurrences(store.events, from, to), ...feeds.occurrences(from, to, zone())])
+    .sort(byTime).map(withType);
 
   const send = (res, code, type, body) => {
     res.writeHead(code, { ...SECURITY_HEADERS, 'Content-Type': type, 'Cache-Control': 'no-store' });
@@ -133,6 +142,15 @@ export function createCalendar({ store, feeds, family, timeZone = null, now = ()
     }
 
     if (pathname === '/api/calendars' && req.method === 'GET') return json(res, 200, { calendars: feeds.list() });
+
+    if (pathname === '/api/types' && req.method === 'PUT') {
+      if (!(req.headers['content-type'] || '').startsWith('application/json')) return json(res, 415, { error: 'send JSON' });
+      const body = await readJson(req);
+      const key = typeof body?.title === 'string' ? titleKey(body.title.slice(0, 200)) : '';
+      if (!key || !(body.kind === null || isKind(body.kind))) return json(res, 400, { error: 'title' });
+      await store.setType(key, body.kind);
+      return json(res, 200, { ok: true });
+    }
 
     const match = pathname.match(/^\/api\/(events|calendars)(?:\/([a-f0-9-]+))?$/);
     const id = match?.[2];

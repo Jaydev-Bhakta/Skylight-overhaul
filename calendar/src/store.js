@@ -28,6 +28,7 @@ export class EventStore {
   }
 
   get events() { return this.#data.events; }
+  get types() { return this.#data.types || {}; }
   get timeZone() { return this.#data.timeZone; }
 
   // Changes run one at a time, and only count once they are on disk.
@@ -50,6 +51,16 @@ export class EventStore {
     return this.#change((data) => {
       if (data.timeZone || !timeZone) return null;
       data.timeZone = timeZone;
+      return data;
+    });
+  }
+
+  // The type someone chose for a Google or Apple event, kept for every event with that title.
+  setType(key, kind) {
+    return this.#change((data) => {
+      const types = Object.entries(data.types || {}).filter(([k]) => k !== key);
+      if (kind) types.push([key, kind]);
+      data.types = Object.fromEntries(types);
       return data;
     });
   }

@@ -42,7 +42,10 @@ main { flex: 1; min-height: 0; padding: 12px 24px 20px; display: grid; grid-temp
 .cell[aria-pressed=true] { border-color: var(--ink); }
 .number { align-self: flex-start; min-width: 28px; height: 28px; padding: 0 4px; border-radius: 14px; line-height: 28px; text-align: center; font-weight: 700; flex-shrink: 0; }
 .is-today .number { background: var(--teal); color: #FFF; }
-.chip { flex-shrink: 0; margin-top: 3px; padding: 1px 7px; border-radius: 6px; color: #FFF; font-size: .85rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip { flex-shrink: 0; margin-top: 3px; padding: 1px 7px; border-radius: 6px; color: #FFF; font-size: .85rem; font-weight: 600; display: flex; align-items: center; overflow: hidden; }
+.chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badge { flex-shrink: 0; margin-right: 5px; padding: 1px; border-radius: 4px; background: #FFF; }
+.chip .badge { margin-left: -4px; }
 .outside .chip { opacity: .75; }
 .more { margin-top: 2px; padding-left: 7px; font-size: .8rem; font-weight: 600; color: var(--muted); }
 
@@ -51,7 +54,7 @@ main { flex: 1; min-height: 0; padding: 12px 24px 20px; display: grid; grid-temp
 .day-list { flex: 1; min-height: 0; overflow-y: auto; margin-bottom: 14px; }
 .event { width: 100%; margin-bottom: 10px; padding: 12px 14px; border-left: 6px solid; border-radius: 12px; background: var(--bg); text-align: left; display: block; overflow-wrap: anywhere; }
 .event-title { display: flex; font-size: 1.1rem; font-weight: 700; }
-.event-title svg { margin-right: 8px; }
+.event-title .badge { align-self: flex-start; margin-right: 8px; padding: 3px; border-radius: 7px; }
 .event-when { display: flex; align-items: center; margin-top: 2px; }
 .event-when svg { margin-left: 8px; }
 .event-who, .event-note { display: block; margin-top: 2px; color: var(--muted); }
@@ -126,7 +129,7 @@ h3 { margin: 8px 0 0; font-size: 1.15rem; }
   .number { align-self: auto; flex: 0 0 100%; max-width: 34px; }
   /* Too narrow for words: each event is a dot, and the list below has the details. */
   .chip { width: 8px; height: 8px; margin: 3px 2px 0; padding: 0; border-radius: 4px; font-size: 0; }
-  .more { display: none; }
+  .more, .chip > * { display: none; }
   .day { padding: 16px; }
   .sheet { padding: 0; }
   .form { height: 100%; border-radius: 0; }

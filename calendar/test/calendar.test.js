@@ -8,6 +8,7 @@ import { EventStore } from '../src/store.js';
 import { createCalendar, widget as card } from '../src/server.js';
 import { Feeds, mergeDoubles, readLink } from '../src/feeds.js';
 import { parseCalendar, calendarOccurrences } from '../src/ical.js';
+import { guessType, titleKey } from '../src/types.js';
 import { addMonths, timeText } from '../public/dates.js';
 
 const make = (extra = {}) => ({ id: 'a', ...cleanEvent({ title: { en: 'Dinner' }, date: '2027-01-31', ...extra }) });
@@ -236,4 +237,36 @@ test('an event that is in two calendars shows once', () => {
   const event = (people, source) => ({ uid: '1', title: { en: 'Dinner', gu: '' }, from: '2027-01-01', to: '2027-01-01', start: null, people, source });
   assert.deepEqual(mergeDoubles([event(['me'], 'Mine'), event(['mom'], 'Hers')]).map((e) => [e.people, e.source]), [[['me', 'mom'], 'Mine, Hers']]);
   assert.deepEqual(mergeDoubles([event(['me'], 'Mine'), event([], 'All')])[0].people, []);
+});
+
+// ---- Event types ----
+
+test('types are recognized from the title', () => {
+  const expected = {
+    bill: ['Bill: Phone company $40.00', 'Electric bill', 'Car loan payment', 'Old: Health plan premium', 'Pay rent', 'Bill: dentist', 'વીજળીનું બિલ'],
+    travel: ['Flight to Denver (XY 123)', 'Beach vacation', 'Stay at Grand Hotel', 'મુંબઈની ફ્લાઇટ'],
+    birthday: ["Sam's birthday dinner", "Bill's birthday", 'Asha bday', 'દાદાનો જન્મદિવસ'],
+    doctor: ['Dr. Lee', 'Dentist', 'Annual check-up', 'આંખના ડૉક્ટર'],
+    gathering: ['Dinner with Bill', 'Game night', 'લગ્ન'],
+    reminder: ['Library books due', 'Trash day'],
+    null: ['Bill', 'Call Bill', 'Sam Lee', 'Soccer', 'Strip lights', 'Partying planner', ''],
+  };
+  for (const [type, titles] of Object.entries(expected)) for (const title of titles) assert.equal(String(guessType(title)), type, title);
+  assert.equal(guessType('Sam Lee', '', 'Birthdays'), 'birthday');
+  assert.equal(titleKey('Bill: Phone $40.00 (auto)'), titleKey('Bill: Phone $41.50 (auto)'));
+});
+
+test('a chosen type wins over the guess and is remembered by title', async (t) => {
+  const { call } = await run(t, { fetchFn: answer(ics('UID:1\nSUMMARY:Sam Lee\nDTSTART;VALUE=DATE:20270105', 'UID:2\nSUMMARY:Flight\nDTSTART;VALUE=DATE:20270106')) });
+  await call('POST', '/api/calendars', { url: GOOGLE, name: 'Mine' });
+  await call('POST', '/api/events', { title: { en: 'Dentist' }, date: '2027-01-07' });
+  await call('POST', '/api/events', { title: { en: 'Trip hazard talk' }, kind: 'none', date: '2027-01-08' });
+  const types = async () => (await call('GET', '/api/events?from=2027-01-01&to=2027-01-31')).body.events.map((e) => e.type);
+  assert.deepEqual(await types(), [null, 'travel', 'doctor', null]);
+  await call('PUT', '/api/types', { title: 'Sam Lee', kind: 'birthday' });
+  await call('PUT', '/api/types', { title: 'Flight', kind: 'none' });
+  assert.deepEqual(await types(), ['birthday', null, 'doctor', null]);
+  await call('PUT', '/api/types', { title: 'Flight', kind: null });
+  assert.deepEqual(await types(), ['birthday', 'travel', 'doctor', null]);
+  assert.equal((await call('PUT', '/api/types', { title: 'Flight', kind: 'nonsense' })).code, 400);
 });

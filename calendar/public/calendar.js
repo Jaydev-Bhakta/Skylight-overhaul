@@ -2,7 +2,10 @@
 import { addDays, addMonths, dayNumber, weekday, dateText, timeText } from './dates.js';
 
 const REFRESH_MS = 30000;
-const KINDS = ['birthday', 'gathering', 'doctor', 'travel', 'reminder'];
+const KINDS = ['birthday', 'gathering', 'doctor', 'travel', 'bill', 'reminder'];
+const KIND_COLORS = {
+  birthday: '#BE185D', gathering: '#7E22CE', puja: '#C2410C', doctor: '#B91C1C', travel: '#0369A1', school: '#4D7C0F', bill: '#92400E', reminder: '#475569',
+};
 const REPEATS = ['none', 'daily', 'weekly', 'monthly', 'yearly'];
 const EVERYONE_COLOR = '#334155';
 const ICONS = {
@@ -18,6 +21,7 @@ const ICONS = {
   doctor: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/>',
   travel: '<path d="M21 3L3 10l7 3 3 7zM10 13l5-5"/>',
   school: '<path d="M12 6c-2-2-5-2-9-2v14c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zM12 6v14"/>',
+  bill: '<path d="M5 3v18l2.500-2 2.500 2 2-2 2 2 2.500-2 2.500 2V3zM9 8h6M9 12h6"/>',
   reminder: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
 };
 
@@ -138,8 +142,16 @@ function linesPerDay() {
   return Math.max(1, Math.floor((tall - 10 - 28) / line));
 }
 
+function badge(type, size) {
+  const box = el('span', 'badge');
+  box.style.color = KIND_COLORS[type];
+  box.appendChild(icon(type, size));
+  return box;
+}
+
 function dayCell(date, lines) {
-  const list = onDay(date);
+  // Something that ends the next morning, such as a late flight, is marked on the day it starts. The day list has both.
+  const list = onDay(date).filter((e) => !(date === addDays(e.from, 1) && date === e.to && e.start && e.end && e.end <= e.start));
   const cell = el('button', 'cell');
   if (date.slice(0, 7) !== month.slice(0, 7)) cell.classList.add('outside');
   if (date === today) cell.classList.add('is-today');
@@ -149,8 +161,10 @@ function dayCell(date, lines) {
   cell.appendChild(el('span', 'number', digits(Number(date.slice(8)))));
   const room = list.length > lines ? lines - 1 : lines;
   list.slice(0, room).forEach((event) => {
-    const chip = el('span', 'chip', titleOf(event));
+    const chip = el('span', 'chip');
     chip.style.background = colorOf(event);
+    if (event.type) chip.appendChild(badge(event.type, 14));
+    chip.appendChild(el('span', 'chip-text', titleOf(event)));
     cell.appendChild(chip);
   });
   if (list.length > room) cell.appendChild(el('span', 'more', t('more', { n: digits(list.length - room) })));
@@ -159,22 +173,23 @@ function dayCell(date, lines) {
 }
 
 function eventCard(event) {
-  // Events from Google and Apple are changed there, not here.
-  const card = el(event.source ? 'div' : 'button', 'event');
+  const card = el('button', 'event');
   card.style.borderLeftColor = colorOf(event);
   const title = el('span', 'event-title');
-  if (event.kind) title.appendChild(icon(event.kind, 24));
+  if (event.type) title.appendChild(badge(event.type, 20));
   title.appendChild(el('span', '', titleOf(event)));
   card.appendChild(title);
   const time = el('span', 'event-when', when(event, selected));
   if (event.repeat) time.appendChild(icon('repeat', 18));
   card.appendChild(time);
-  const names = peopleOf(event).map((p) => p.name[lang]).join(', ');
-  if (names) card.appendChild(el('span', 'event-who', names));
+  const about = peopleOf(event).map((p) => p.name[lang]).join(', ');
+  const type = event.type && titleOf(event) !== t(`kind.${event.type}`) ? t(`kind.${event.type}`) : '';
+  if (type || about) card.appendChild(el('span', 'event-who', [type, about].filter(Boolean).join(' · ')));
   if (event.note) card.appendChild(el('span', 'event-note', event.note));
   if (event.place) card.appendChild(el('span', 'event-note', event.place));
   if (event.source) card.appendChild(el('span', 'event-source', t('from', { name: event.source })));
-  else card.onclick = () => openForm(event);
+  // Events from Google and Apple are changed there; only their type can be set here.
+  card.onclick = () => (event.source ? openType(event) : openForm(event));
   return card;
 }
 
@@ -320,6 +335,15 @@ function choices(label, options, isOn, toggle) {
   return box;
 }
 
+function kindChoices(draft) {
+  // An event saved with a type that is no longer offered keeps it until someone picks another.
+  const old = draft.kind && draft.kind !== 'none' && !KINDS.includes(draft.kind) ? [draft.kind] : [];
+  return choices(t('kind.label'), [{ id: null, name: t('kind.auto') },
+    ...[...KINDS, ...old].map((k) => ({ id: k, name: t(`kind.${k}`), icon: k })),
+    { id: 'none', name: t('kind.none') }],
+  (id) => draft.kind === id, (id) => { draft.kind = id; });
+}
+
 function peopleChoices(draft) {
   return choices(t('form.people'), [{ id: null, name: t('everyone'), color: EVERYONE_COLOR },
     ...family.profiles.map((p) => ({ id: p.id, name: p.name[lang], color: p.color }))],
@@ -415,10 +439,7 @@ function openForm(event) {
   function render() {
     const fields = el('div', 'fields');
     if (event?.repeat) fields.appendChild(el('p', 'hint wide', t('form.editsAll')));
-    // An event saved with a type that is no longer offered keeps it until someone picks another.
-    const kinds = event?.kind && !KINDS.includes(event.kind) ? [...KINDS, event.kind] : KINDS;
-    fields.appendChild(choices(t('kind.label'), [...kinds.map((k) => ({ id: k, name: t(`kind.${k}`), icon: k })), { id: null, name: t('kind.none') }],
-      (id) => draft.kind === id, (id) => { draft.kind = id; }));
+    fields.appendChild(kindChoices(draft));
     // The language on screen comes first.
     (lang === 'gu' ? ['gu', 'en'] : ['en', 'gu']).forEach((l) => {
       const box = textBox('input', draft.title[l], 120, (v) => { draft.title[l] = v; });
@@ -484,6 +505,52 @@ function openForm(event) {
     });
   }
 
+  sheetIsOpen = render;
+  render();
+}
+
+// ---- Type of a Google or Apple event ----
+
+function openType(event) {
+  returnFocus = document.activeElement;
+  const draft = { kind: event.kind };
+  let error = null;
+  let busy = false;
+  function render() {
+    const fields = el('div', 'fields');
+    fields.appendChild(el('h3', 'wide', titleOf(event)));
+    fields.appendChild(kindChoices(draft));
+    fields.appendChild(el('p', 'hint wide', t('type.about')));
+    const foot = el('div', 'form-foot');
+    const cancel = el('button', 'pill', t('cancel'));
+    cancel.onclick = closeSheet;
+    foot.appendChild(cancel);
+    const save = el('button', 'primary', t('save'));
+    save.type = 'submit';
+    save.disabled = busy;
+    foot.appendChild(save);
+    showSheet({
+      title: t('type.title'),
+      fields,
+      error,
+      foot,
+      onInput: () => { error = null; },
+      onSubmit: async () => {
+        if (busy) return;
+        busy = true;
+        render();
+        try {
+          await send('PUT', '/api/types', { title: event.title.en, kind: draft.kind });
+          closeSheet();
+          refresh();
+        } catch (err) {
+          busy = false;
+          error = errorOf(err);
+          render();
+        }
+      },
+    });
+  }
   sheetIsOpen = render;
   render();
 }

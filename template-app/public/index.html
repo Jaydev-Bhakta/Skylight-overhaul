@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hello</title>
+<style>
+body { margin: 0; padding: 32px; background: #F4F1EA; color: #1B2230; font: 20px/1.45 Inter, 'Noto Sans Gujarati', system-ui, sans-serif; }
+html[lang=gu] body { font-size: 23px; }
+main { max-width: 720px; margin: 0 auto; padding: 32px; border-radius: 20px; background: #FFF; }
+h1 { margin: 0 0 12px; }
+p { margin: 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1 data-t="title"></h1>
+  <p data-t="body"></p>
+</main>
+<script>
+// Language: the hub opens the page with ?lang=, then sends a message each time the button is tapped.
+let words;
+let lang = new URLSearchParams(location.search).get('lang') === 'gu' ? 'gu' : 'en';
+function draw() {
+  if (!words) return;
+  document.documentElement.lang = lang;
+  document.title = words[lang].title;
+  for (const node of document.querySelectorAll('[data-t]')) node.textContent = words[lang][node.dataset.t];
+}
+addEventListener('message', (event) => {
+  if (event.source !== parent || event.data?.type !== 'hub:lang') return;
+  lang = event.data.lang === 'gu' ? 'gu' : 'en';
+  draw();
+});
+fetch('/words').then((res) => res.json()).then((got) => { words = got; draw(); });
+</script>
+</body>
+</html>

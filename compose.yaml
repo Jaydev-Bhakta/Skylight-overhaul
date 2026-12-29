@@ -1,0 +1,41 @@
+name: family-hub
+
+services:
+  hub:
+    build: ./hub
+    image: family-hub
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${HUB_PORT:-8080}:8080"
+    volumes:
+      - ./config:/config:ro
+      - data:/data
+    networks: [apps, docker-api]
+    depends_on: [docker-proxy]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # The hub never touches the Docker socket. This proxy lets it read container details and nothing else:
+  # it cannot start, stop, change or run anything.
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:v0.4.1
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      POST: 0
+      DISABLE_IPV6: 1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [docker-api]
+
+networks:
+  # Apps join this network so the hub can fetch their home screen cards.
+  apps:
+    name: family-hub
+  docker-api:
+    internal: true
+
+volumes:
+  data:

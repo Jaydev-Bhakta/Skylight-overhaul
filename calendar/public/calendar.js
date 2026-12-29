@@ -3,10 +3,12 @@ import { addDays, addMonths, dayNumber, weekday, dateText, timeText } from './da
 
 const REFRESH_MS = 30000;
 const KINDS = ['birthday', 'gathering', 'doctor', 'travel', 'bill', 'reminder'];
+// The color of each type's bar and icon. White text sits on it, so keep them dark enough to read.
 const KIND_COLORS = {
   birthday: '#BE185D', gathering: '#7E22CE', puja: '#C2410C', doctor: '#B91C1C', travel: '#0369A1', school: '#4D7C0F', bill: '#92400E', reminder: '#475569',
 };
 const REPEATS = ['none', 'daily', 'weekly', 'monthly', 'yearly'];
+const NO_KIND_COLOR = '#334155';
 const EVERYONE_COLOR = '#334155';
 const ICONS = {
   previous: '<path d="M15 5l-7 7 7 7"/>',
@@ -75,7 +77,7 @@ function titleOf(event) {
   return event.title[lang] || event.title.en || event.title.gu || t(event.kind ? `kind.${event.kind}` : 'untitled');
 }
 const peopleOf = (event) => family.profiles.filter((p) => event.people.includes(p.id));
-const colorOf = (event) => (peopleOf(event).length === 1 ? peopleOf(event)[0].color : EVERYONE_COLOR);
+const colorOf = (event) => KIND_COLORS[event.type] || NO_KIND_COLOR;
 
 // ---- Data ----
 
@@ -142,6 +144,12 @@ function linesPerDay() {
   return Math.max(1, Math.floor((tall - 10 - 28) / line));
 }
 
+function personDot(p) {
+  const dot = el('span', 'who-dot');
+  dot.style.background = p.color;
+  return dot;
+}
+
 function badge(type, size) {
   const box = el('span', 'badge');
   box.style.color = KIND_COLORS[type];
@@ -165,6 +173,7 @@ function dayCell(date, lines) {
     chip.style.background = colorOf(event);
     if (event.type) chip.appendChild(badge(event.type, 14));
     chip.appendChild(el('span', 'chip-text', titleOf(event)));
+    peopleOf(event).forEach((p) => chip.appendChild(personDot(p)));
     cell.appendChild(chip);
   });
   if (list.length > room) cell.appendChild(el('span', 'more', t('more', { n: digits(list.length - room) })));
@@ -182,9 +191,18 @@ function eventCard(event) {
   const time = el('span', 'event-when', when(event, selected));
   if (event.repeat) time.appendChild(icon('repeat', 18));
   card.appendChild(time);
-  const about = peopleOf(event).map((p) => p.name[lang]).join(', ');
   const type = event.type && titleOf(event) !== t(`kind.${event.type}`) ? t(`kind.${event.type}`) : '';
-  if (type || about) card.appendChild(el('span', 'event-who', [type, about].filter(Boolean).join(' · ')));
+  if (type) card.appendChild(el('span', 'event-who', type));
+  if (peopleOf(event).length) {
+    const who = el('span', 'event-who');
+    peopleOf(event).forEach((p) => {
+      const name = el('span', 'event-person');
+      name.appendChild(personDot(p));
+      name.appendChild(document.createTextNode(p.name[lang]));
+      who.appendChild(name);
+    });
+    card.appendChild(who);
+  }
   if (event.note) card.appendChild(el('span', 'event-note', event.note));
   if (event.place) card.appendChild(el('span', 'event-note', event.place));
   if (event.source) card.appendChild(el('span', 'event-source', t('from', { name: event.source })));

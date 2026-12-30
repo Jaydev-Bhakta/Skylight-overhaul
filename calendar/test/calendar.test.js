@@ -281,21 +281,24 @@ test('medical appointments are recognized from the place and notes', () => {
   assert.equal(type('Flight to Denver', 'Medical assistance on request'), 'travel');
 });
 
-test('birthdays from other calendars are left out, and private notes stay on the server', async (t) => {
+test('birthdays and "Bill:" events from other calendars are left out, and private notes stay on the server', async (t) => {
   const { store, call } = await run(t, {
     fetchFn: answer(ics(
       "UID:1\nSUMMARY:Asha's birthday\nDTSTART;VALUE=DATE:20270105\nRRULE:FREQ=YEARLY",
       'UID:2\nSUMMARY:Sam Lee\nLOCATION:Room 4\nDESCRIPTION:Riverside Hospital\\, secret-note\nDTSTART;VALUE=DATE:20270106',
       "UID:3\nSUMMARY:Asha's birthday party\nDTSTART;VALUE=DATE:20270107",
+      'UID:4\nSUMMARY:Bill: Phone $40.00\nDTSTART;VALUE=DATE:20270105\nRRULE:FREQ=WEEKLY',
+      'UID:5\nSUMMARY:bill : Water\nDTSTART;VALUE=DATE:20270105',
+      'UID:6\nSUMMARY:Water bill\nDTSTART;VALUE=DATE:20270108',
     )),
     now: () => new Date('2027-01-04T12:00:00Z'),
   });
   await call('POST', '/api/calendars', { url: GOOGLE, name: 'Mine' });
   await store.setType(titleKey('Sam Lee'), 'birthday'); // Chosen before birthdays were dropped.
   const { events } = (await call('GET', '/api/events?from=2027-01-01&to=2027-01-31')).body;
-  assert.deepEqual(events.map((e) => [e.title.en, e.type]), [['Sam Lee', 'doctor'], ["Asha's birthday party", 'gathering']]);
+  assert.deepEqual(events.map((e) => [e.title.en, e.type]), [['Sam Lee', 'doctor'], ["Asha's birthday party", 'gathering'], ['Water bill', 'bill']]);
   const card = (await call('GET', '/widget')).body;
-  assert.deepEqual(card.lines.map((l) => l.text.en), ['Sam Lee', "Asha's birthday party"]);
+  assert.deepEqual(card.lines.map((l) => l.text.en), ['Sam Lee', "Asha's birthday party", 'Water bill']);
   assert.ok(!JSON.stringify([events, card]).includes('secret-note'));
 });
 

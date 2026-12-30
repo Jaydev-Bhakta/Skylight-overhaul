@@ -33,6 +33,9 @@ const MAX_RANGE_DAYS = 400;
 const CARD_DAYS = 14;
 const REFRESH_MS = 15 * 60 * 1000;
 
+// What the family does not want to see here from Google and Apple: birthdays, and anything titled "Bill: ...".
+const isUnwanted = (event) => event.type === 'birthday' || /^\s*bill\s*:/i.test(event.title.en);
+
 const titleIn = (event, lang) => event.title[lang] || event.title.en || event.title.gu
   || words[lang][event.kind ? `kind.${event.kind}` : 'untitled'];
 
@@ -93,8 +96,7 @@ export function createCalendar({ store, feeds, family, timeZone = null, now = ()
   }
   const between = (from, to) => mergeDoubles([...occurrences(store.events, from, to), ...feeds.occurrences(from, to, zone())])
     .sort(byTime).map(withType)
-    // The family does not want birthdays from Google and Apple here.
-    .filter((event) => !(event.source && event.type === 'birthday'));
+    .filter((event) => !(event.source && isUnwanted(event)));
 
   const send = (res, code, type, body) => {
     res.writeHead(code, { ...SECURITY_HEADERS, 'Content-Type': type, 'Cache-Control': 'no-store' });

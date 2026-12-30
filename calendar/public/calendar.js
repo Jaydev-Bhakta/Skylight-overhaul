@@ -206,8 +206,8 @@ function eventCard(event) {
   if (event.note) card.appendChild(el('span', 'event-note', event.note));
   if (event.place) card.appendChild(el('span', 'event-note', event.place));
   if (event.source) card.appendChild(el('span', 'event-source', t('from', { name: event.source })));
-  // Events from Google and Apple are changed there; only their type can be set here.
-  card.onclick = () => (event.source ? openType(event) : openForm(event));
+  // Events from Google and Apple are changed there; only their type and people can be set here.
+  card.onclick = () => (event.source ? openConnected(event) : openForm(event));
   return card;
 }
 
@@ -527,18 +527,29 @@ function openForm(event) {
   render();
 }
 
-// ---- Type of a Google or Apple event ----
+// ---- Type and people of a Google or Apple event ----
 
-function openType(event) {
+function openConnected(event) {
   returnFocus = document.activeElement;
-  const draft = { kind: event.kind };
+  const draft = { kind: event.kind, people: [...event.people] };
+  const changed = () => ({
+    ...(draft.kind !== event.kind && { title: event.title.en, kind: draft.kind }),
+    ...(draft.people.slice().sort().join() !== event.people.slice().sort().join() && { uid: event.uid, people: draft.people }),
+  });
   let error = null;
   let busy = false;
   function render() {
     const fields = el('div', 'fields');
     fields.appendChild(el('h3', 'wide', titleOf(event)));
-    fields.appendChild(kindChoices(draft));
-    fields.appendChild(el('p', 'hint wide', t('type.about')));
+    if (family.profiles.length && event.uid) {
+      fields.appendChild(peopleChoices(draft));
+      fields.appendChild(el('p', 'hint wide', t('connected.who')));
+    }
+    if (event.title.en) {
+      fields.appendChild(kindChoices(draft));
+      fields.appendChild(el('p', 'hint wide', t('connected.type')));
+    }
+    fields.appendChild(el('p', 'hint wide', t('connected.kept')));
     const foot = el('div', 'form-foot');
     const cancel = el('button', 'pill', t('cancel'));
     cancel.onclick = closeSheet;
@@ -548,7 +559,7 @@ function openType(event) {
     save.disabled = busy;
     foot.appendChild(save);
     showSheet({
-      title: t('type.title'),
+      title: t('edit'),
       fields,
       error,
       foot,
@@ -558,7 +569,7 @@ function openType(event) {
         busy = true;
         render();
         try {
-          await send('PUT', '/api/types', { title: event.title.en, kind: draft.kind });
+          await send('PUT', '/api/connected-events', changed());
           closeSheet();
           refresh();
         } catch (err) {

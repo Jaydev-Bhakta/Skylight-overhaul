@@ -90,6 +90,7 @@
   "error.tooMany": "No more calendars can be connected.",
   "kind.bill": "Bill",
   "kind.auto": "Automatic",
-  "type.title": "Event type",
-  "type.about": "This applies to every event with this title. Google or Apple is not changed."
+  "connected.who": "This moves only this event, every time it repeats.",
+  "connected.type": "The type applies to every event with this title.",
+  "connected.kept": "Changes stay in this calendar. Google and Apple are not changed."
 }

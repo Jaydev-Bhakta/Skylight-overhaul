@@ -4,6 +4,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { saveFile } from './files.js';
+import { cleanPeople } from './events.js';
 import { parseCalendar, calendarOccurrences } from './ical.js';
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -103,7 +104,6 @@ export class Feeds {
     if (!link) throw new BadLink('link');
     const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 60) : '';
     if (!name) throw new BadLink('name');
-    const people = Array.isArray(raw.people) ? raw.people.filter((p) => typeof p === 'string' && /^[a-z0-9_-]{1,60}$/.test(p)).slice(0, 30) : [];
     if (this.#feeds.length >= MAX_CALENDARS) throw new BadLink('tooMany');
     let text;
     let data;
@@ -114,7 +114,7 @@ export class Feeds {
       console.error(`Could not read a new ${link.kind} calendar: ${err.name === 'Error' ? err.message : err.name}`);
       throw new BadLink('read');
     }
-    const feed = { id: randomUUID(), name, kind: link.kind, url: link.url.href, people, updated: new Date().toISOString() };
+    const feed = { id: randomUUID(), name, kind: link.kind, url: link.url.href, people: cleanPeople(raw.people), updated: new Date().toISOString() };
     await saveFile(this.#copy(feed.id), text);
     this.#live.set(feed.id, { data, failed: false, days: new Map() });
     if (!await this.#change((feeds) => (feeds.some((f) => f.url === feed.url) ? null : [...feeds, feed]))) {
@@ -170,10 +170,12 @@ export class Feeds {
 // The same event in two calendars (an invitation, for example) shows once, for the people of both.
 export function mergeDoubles(list) {
   const seen = new Map();
-  for (const { uid, ...event } of list) {
+  for (const event of list) {
+    const { uid } = event;
     const key = JSON.stringify([uid, event.from, event.to, event.start, event.title.en]);
-    const other = uid && seen.get(key);
-    if (!other) seen.set(key, event);
+    const other = seen.get(key);
+    if (!uid) seen.set(event, event);
+    else if (!other) seen.set(key, event);
     else {
       other.people = other.people.length && event.people.length ? [...new Set([...other.people, ...event.people])] : [];
       if (other.source !== event.source) other.source = `${other.source}, ${event.source}`;

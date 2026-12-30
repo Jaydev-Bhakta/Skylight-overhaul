@@ -29,6 +29,7 @@ export class EventStore {
 
   get events() { return this.#data.events; }
   get types() { return this.#data.types || {}; }
+  get people() { return this.#data.people || {}; }
   get timeZone() { return this.#data.timeZone; }
 
   // Changes run one at a time, and only count once they are on disk.
@@ -56,11 +57,16 @@ export class EventStore {
   }
 
   // The type someone chose for a Google or Apple event, kept for every event with that title.
-  setType(key, kind) {
+  setType(key, kind) { return this.#mark('types', key, kind); }
+
+  // Who someone moved a Google or Apple event to, kept by the event's own id so other events stay put.
+  setPeople(uid, people) { return this.#mark('people', uid, people); }
+
+  #mark(list, key, value) {
     return this.#change((data) => {
-      const types = Object.entries(data.types || {}).filter(([k]) => k !== key);
-      if (kind) types.push([key, kind]);
-      data.types = Object.fromEntries(types);
+      const marks = Object.entries(data[list] || {}).filter(([k]) => k !== key);
+      if (value) marks.push([key, value]);
+      data[list] = Object.fromEntries(marks);
       return data;
     });
   }

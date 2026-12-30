@@ -16,6 +16,10 @@ const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 // Codes match the "error.*" words, so the page can explain the problem in either language.
 export class BadEvent extends Error {}
 
+export const cleanPeople = (list) => (Array.isArray(list)
+  ? [...new Set(list.filter((p) => typeof p === 'string' && /^[a-z0-9_-]{1,60}$/.test(p)))].slice(0, 30)
+  : []);
+
 export function cleanEvent(raw) {
   const title = { en: text(raw?.title?.en, 120), gu: text(raw?.title?.gu, 120) };
   const kind = isKind(raw?.kind) ? raw.kind : null;
@@ -34,10 +38,7 @@ export function cleanEvent(raw) {
   if (repeatUntil && (!isDate(repeatUntil) || repeatUntil < raw.date)) throw new BadEvent('until');
   if (repeat && dayNumber(endDate) - dayNumber(raw.date) >= GAP[repeat]) throw new BadEvent('overlap');
 
-  const people = Array.isArray(raw.people)
-    ? [...new Set(raw.people.filter((p) => typeof p === 'string' && /^[a-z0-9_-]{1,60}$/.test(p)))].slice(0, 30)
-    : [];
-  return { title, kind, date: raw.date, endDate, start, end, people, repeat, repeatUntil, note: text(raw.note, 1000) };
+  return { title, kind, date: raw.date, endDate, start, end, people: cleanPeople(raw.people), repeat, repeatUntil, note: text(raw.note, 1000) };
 }
 
 const monthIndex = (date) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7));

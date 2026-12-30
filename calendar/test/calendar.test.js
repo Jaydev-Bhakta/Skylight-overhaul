@@ -263,12 +263,12 @@ test('a chosen type wins over the guess and is remembered by title', async (t) =
   await call('POST', '/api/events', { title: { en: 'Trip hazard talk' }, kind: 'none', date: '2027-01-08' });
   const types = async () => (await call('GET', '/api/events?from=2027-01-01&to=2027-01-31')).body.events.map((e) => e.type);
   assert.deepEqual(await types(), [null, 'travel', 'doctor', null]);
-  await call('PUT', '/api/types', { title: 'Sam Lee', kind: 'doctor' });
-  await call('PUT', '/api/types', { title: 'Flight', kind: 'none' });
+  await call('PUT', '/api/connected-events', { title: 'Sam Lee', kind: 'doctor' });
+  await call('PUT', '/api/connected-events', { title: 'Flight', kind: 'none' });
   assert.deepEqual(await types(), ['doctor', null, 'doctor', null]);
-  await call('PUT', '/api/types', { title: 'Flight', kind: null });
+  await call('PUT', '/api/connected-events', { title: 'Flight', kind: null });
   assert.deepEqual(await types(), ['doctor', 'travel', 'doctor', null]);
-  assert.equal((await call('PUT', '/api/types', { title: 'Flight', kind: 'nonsense' })).code, 400);
+  assert.equal((await call('PUT', '/api/connected-events', { title: 'Flight', kind: 'nonsense' })).code, 400);
 });
 
 test('medical appointments are recognized from the place and notes', () => {
@@ -297,4 +297,20 @@ test('birthdays from other calendars are left out, and private notes stay on the
   const card = (await call('GET', '/widget')).body;
   assert.deepEqual(card.lines.map((l) => l.text.en), ['Sam Lee', "Asha's birthday party"]);
   assert.ok(!JSON.stringify([events, card]).includes('secret-note'));
+});
+
+test('a connected event can be moved to someone else, and stays there', async (t) => {
+  const feed = ics('UID:visit\nSUMMARY:Checkup\nDTSTART;VALUE=DATE:20270105\nRRULE:FREQ=WEEKLY;COUNT=2', 'UID:other\nSUMMARY:Checkup\nDTSTART;VALUE=DATE:20270106');
+  const { call, feeds, dir } = await run(t, { fetchFn: answer(feed) });
+  await call('POST', '/api/calendars', { url: GOOGLE, name: 'Mine', people: ['me'] });
+  await call('POST', '/api/calendars', { url: APPLE, name: 'Hers', people: ['sister'] });
+  const people = async () => (await call('GET', '/api/events?from=2027-01-01&to=2027-01-31')).body.events.map((e) => [e.uid, e.people]);
+  assert.deepEqual(await people(), [['visit', ['me', 'sister']], ['other', ['me', 'sister']], ['visit', ['me', 'sister']]]);
+  assert.equal((await call('PUT', '/api/connected-events', { uid: 'visit', people: ['mom', 'dad'] })).code, 200);
+  const moved = [['visit', ['mom', 'dad']], ['other', ['me', 'sister']], ['visit', ['mom', 'dad']]];
+  assert.deepEqual(await people(), moved);
+  await feeds.refresh();
+  assert.deepEqual(await people(), moved);
+  assert.deepEqual((await new EventStore(dir).load()).people, { visit: ['mom', 'dad'] });
+  assert.equal((await call('PUT', '/api/connected-events', { people: ['mom'] })).code, 400);
 });

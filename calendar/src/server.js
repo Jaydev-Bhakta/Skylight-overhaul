@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { addDays, dayNumber, dateText, timeText } from '../public/dates.js';
 import { guessType, titleKey } from './types.js';
-import { BadEvent, byTime, cleanEvent, isKind, occurrences } from './events.js';
+import { BadEvent, byTime, cleanEvent, cleanPeople, isKind, occurrences } from './events.js';
 import { EventStore } from './store.js';
 import { BadLink, Feeds, mergeDoubles } from './feeds.js';
 import { clockIn, goodZone } from './clock.js';
@@ -80,7 +80,7 @@ export function createCalendar({ store, feeds, family, timeZone = null, now = ()
   const zone = () => timeZone || store.timeZone || 'UTC';
   // "kind" is what someone chose and "type" is what to show.
   function withType(event) {
-    const { types } = store;
+    const { types, people } = store;
     const key = event.source && titleKey(event.title.en);
     let kind = event.source ? (Object.hasOwn(types, key) ? types[key] : null) : event.kind;
     // Birthday used to be a choice. It would hide a Google or Apple event now, so the guess decides instead.
@@ -88,6 +88,7 @@ export function createCalendar({ store, feeds, family, timeZone = null, now = ()
     // The notes of a Google or Apple event can be private, so they are only read here and never sent to a page.
     const { notes, ...shown } = event;
     const guess = () => guessType({ titles: [event.title.en, event.title.gu], details: [event.place, notes || event.note], calendar: event.source });
+    if (event.source && Object.hasOwn(people, event.uid)) shown.people = people[event.uid];
     return { ...shown, kind, type: kind === 'none' ? null : kind || guess() };
   }
   const between = (from, to) => mergeDoubles([...occurrences(store.events, from, to), ...feeds.occurrences(from, to, zone())])
@@ -150,12 +151,17 @@ export function createCalendar({ store, feeds, family, timeZone = null, now = ()
 
     if (pathname === '/api/calendars' && req.method === 'GET') return json(res, 200, { calendars: feeds.list() });
 
-    if (pathname === '/api/types' && req.method === 'PUT') {
+    // What someone changed here about a Google or Apple event: its type, who it is for, or both.
+    if (pathname === '/api/connected-events' && req.method === 'PUT') {
       if (!(req.headers['content-type'] || '').startsWith('application/json')) return json(res, 415, { error: 'send JSON' });
       const body = await readJson(req);
       const key = typeof body?.title === 'string' ? titleKey(body.title.slice(0, 200)) : '';
-      if (!key || !(body.kind === null || isKind(body.kind))) return json(res, 400, { error: 'title' });
-      await store.setType(key, body.kind);
+      const setsType = body?.kind !== undefined;
+      const setsPeople = body?.people !== undefined;
+      if (setsType && !(key && (body.kind === null || isKind(body.kind)))) return json(res, 400, { error: 'title' });
+      if (setsPeople && !(typeof body.uid === 'string' && body.uid && body.uid.length <= 1000 && Array.isArray(body.people))) return json(res, 400, { error: 'title' });
+      if (setsType) await store.setType(key, body.kind);
+      if (setsPeople) await store.setPeople(body.uid, cleanPeople(body.people));
       return json(res, 200, { ok: true });
     }
 

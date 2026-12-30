@@ -1,0 +1,15 @@
+{
+  "name": "family-calendar",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Family calendar app for the family hub",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "ical.js": "2.2.1"
+  }
+}

@@ -2,7 +2,7 @@
 import { addDays, addMonths, dayNumber, weekday, dateText, timeText } from './dates.js';
 
 const REFRESH_MS = 30000;
-const KINDS = ['birthday', 'gathering', 'doctor', 'travel', 'bill', 'reminder'];
+const KINDS = ['gathering', 'doctor', 'travel', 'bill', 'reminder'];
 // The color of each type's bar and icon. White text sits on it, so keep them dark enough to read.
 const KIND_COLORS = {
   birthday: '#BE185D', gathering: '#7E22CE', puja: '#C2410C', doctor: '#B91C1C', travel: '#0369A1', school: '#4D7C0F', bill: '#92400E', reminder: '#475569',

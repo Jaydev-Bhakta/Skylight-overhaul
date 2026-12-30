@@ -245,14 +245,14 @@ test('types are recognized from the title', () => {
   const expected = {
     bill: ['Bill: Phone company $40.00', 'Electric bill', 'Car loan payment', 'Old: Health plan premium', 'Pay rent', 'Bill: dentist', 'વીજળીનું બિલ'],
     travel: ['Flight to Denver (XY 123)', 'Beach vacation', 'Stay at Grand Hotel', 'મુંબઈની ફ્લાઇટ'],
-    birthday: ["Sam's birthday dinner", "Bill's birthday", 'Asha bday', 'દાદાનો જન્મદિવસ'],
+    birthday: ["Bill's birthday", 'Happy birthday!', 'Asha bday', 'દાદાનો જન્મદિવસ'],
     doctor: ['Dr. Lee', 'Dentist', 'Annual check-up', 'આંખના ડૉક્ટર'],
-    gathering: ['Dinner with Bill', 'Game night', 'લગ્ન'],
-    reminder: ['Library books due', 'Trash day'],
+    gathering: ["Sam's birthday dinner", 'Dinner with Bill', 'Game night', 'લગ્ન'],
+    reminder: ['Pick up birthday cake', 'Library books due', 'Trash day'],
     null: ['Bill', 'Call Bill', 'Sam Lee', 'Soccer', 'Strip lights', 'Partying planner', ''],
   };
-  for (const [type, titles] of Object.entries(expected)) for (const title of titles) assert.equal(String(guessType(title)), type, title);
-  assert.equal(guessType('Sam Lee', '', 'Birthdays'), 'birthday');
+  for (const [type, titles] of Object.entries(expected)) for (const title of titles) assert.equal(String(guessType({ titles: [title] })), type, title);
+  assert.equal(guessType({ titles: ['Sam Lee'], calendar: 'Birthdays' }), 'birthday');
   assert.equal(titleKey('Bill: Phone $40.00 (auto)'), titleKey('Bill: Phone $41.50 (auto)'));
 });
 
@@ -263,10 +263,38 @@ test('a chosen type wins over the guess and is remembered by title', async (t) =
   await call('POST', '/api/events', { title: { en: 'Trip hazard talk' }, kind: 'none', date: '2027-01-08' });
   const types = async () => (await call('GET', '/api/events?from=2027-01-01&to=2027-01-31')).body.events.map((e) => e.type);
   assert.deepEqual(await types(), [null, 'travel', 'doctor', null]);
-  await call('PUT', '/api/types', { title: 'Sam Lee', kind: 'birthday' });
+  await call('PUT', '/api/types', { title: 'Sam Lee', kind: 'doctor' });
   await call('PUT', '/api/types', { title: 'Flight', kind: 'none' });
-  assert.deepEqual(await types(), ['birthday', null, 'doctor', null]);
+  assert.deepEqual(await types(), ['doctor', null, 'doctor', null]);
   await call('PUT', '/api/types', { title: 'Flight', kind: null });
-  assert.deepEqual(await types(), ['birthday', 'travel', 'doctor', null]);
+  assert.deepEqual(await types(), ['doctor', 'travel', 'doctor', null]);
   assert.equal((await call('PUT', '/api/types', { title: 'Flight', kind: 'nonsense' })).code, 400);
+});
+
+test('medical appointments are recognized from the place and notes', () => {
+  const type = (title, ...details) => guessType({ titles: [title], details });
+  for (const detail of ['Riverside Hospital, 12 Main St', 'Lakeview Medical Center', '3rd floor, Cardiology', 'With Dr. Rivera', 'Provider: Dr Rivera',
+    'Jane Rivera, M.D.', '<p>Arrive early.</p><b>MyChart</b> visit', 'શહેરની હોસ્પિટલ']) assert.equal(type('Sam', detail), 'doctor', detail);
+  for (const detail of ['500 Oak Dr Apt 4', '12 Elm Dr, Baltimore, MD 21201', 'Please be patient', 'Join: https://example.com/hospital/1', '']) assert.equal(type('Sam', detail), null, detail);
+  assert.equal(type('Reminder: Sam', 'Riverside Hospital'), 'doctor');
+  assert.equal(type('Bill: phone', 'Riverside Hospital'), 'bill');
+  assert.equal(type('Flight to Denver', 'Medical assistance on request'), 'travel');
+});
+
+test('birthdays from other calendars are left out, and private notes stay on the server', async (t) => {
+  const { store, call } = await run(t, {
+    fetchFn: answer(ics(
+      "UID:1\nSUMMARY:Asha's birthday\nDTSTART;VALUE=DATE:20270105\nRRULE:FREQ=YEARLY",
+      'UID:2\nSUMMARY:Sam Lee\nLOCATION:Room 4\nDESCRIPTION:Riverside Hospital\\, secret-note\nDTSTART;VALUE=DATE:20270106',
+      "UID:3\nSUMMARY:Asha's birthday party\nDTSTART;VALUE=DATE:20270107",
+    )),
+    now: () => new Date('2027-01-04T12:00:00Z'),
+  });
+  await call('POST', '/api/calendars', { url: GOOGLE, name: 'Mine' });
+  await store.setType(titleKey('Sam Lee'), 'birthday'); // Chosen before birthdays were dropped.
+  const { events } = (await call('GET', '/api/events?from=2027-01-01&to=2027-01-31')).body;
+  assert.deepEqual(events.map((e) => [e.title.en, e.type]), [['Sam Lee', 'doctor'], ["Asha's birthday party", 'gathering']]);
+  const card = (await call('GET', '/widget')).body;
+  assert.deepEqual(card.lines.map((l) => l.text.en), ['Sam Lee', "Asha's birthday party"]);
+  assert.ok(!JSON.stringify([events, card]).includes('secret-note'));
 });

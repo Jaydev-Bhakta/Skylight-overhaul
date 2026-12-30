@@ -82,11 +82,18 @@ export function createCalendar({ store, feeds, family, timeZone = null, now = ()
   function withType(event) {
     const { types } = store;
     const key = event.source && titleKey(event.title.en);
-    const kind = event.source ? (Object.hasOwn(types, key) ? types[key] : null) : event.kind;
-    return { ...event, kind, type: kind === 'none' ? null : kind || guessType(event.title.en, event.title.gu, event.source) };
+    let kind = event.source ? (Object.hasOwn(types, key) ? types[key] : null) : event.kind;
+    // Birthday used to be a choice. It would hide a Google or Apple event now, so the guess decides instead.
+    if (event.source && kind === 'birthday') kind = null;
+    // The notes of a Google or Apple event can be private, so they are only read here and never sent to a page.
+    const { notes, ...shown } = event;
+    const guess = () => guessType({ titles: [event.title.en, event.title.gu], details: [event.place, notes || event.note], calendar: event.source });
+    return { ...shown, kind, type: kind === 'none' ? null : kind || guess() };
   }
   const between = (from, to) => mergeDoubles([...occurrences(store.events, from, to), ...feeds.occurrences(from, to, zone())])
-    .sort(byTime).map(withType);
+    .sort(byTime).map(withType)
+    // The family does not want birthdays from Google and Apple here.
+    .filter((event) => !(event.source && event.type === 'birthday'));
 
   const send = (res, code, type, body) => {
     res.writeHead(code, { ...SECURITY_HEADERS, 'Content-Type': type, 'Cache-Control': 'no-store' });

@@ -32,6 +32,7 @@ export function parseCalendar(text) {
         repeats: !event.recurrenceId && event.isRecurring(),
         title: String(event.summary || '').trim().slice(0, 200),
         place: String(event.location || '').trim().slice(0, 300),
+        notes: String(event.description || '').slice(0, 20000),
       });
     } catch (err) {
       console.error(`Skipped an event that could not be read: ${err.name}`);
@@ -48,7 +49,7 @@ function local(t, zone, timeZone) {
   return clockIn(timeZone, new Date(floating ? momentOf(dateIn(t), timeIn(t), zone) : t.toUnixTime() * 1000));
 }
 
-function entry({ uid, title, place, zone }, startDate, endDate, timeZone) {
+function entry({ uid, title, place, notes, zone }, startDate, endDate, timeZone) {
   const start = local(startDate, zone, timeZone);
   const end = local(endDate, zone, timeZone);
   let to = end.date;
@@ -66,6 +67,7 @@ function entry({ uid, title, place, zone }, startDate, endDate, timeZone) {
     start: start.time,
     end: start.time && end.time && (to > start.date || end.time > start.time) ? end.time : null,
     place,
+    notes,
   };
 }
 

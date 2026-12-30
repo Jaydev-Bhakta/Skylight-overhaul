@@ -1,7 +1,7 @@
 // What an event looks like, and which days it falls on.
 import { dayNumber, addDays, addMonths, dateOf } from '../public/dates.js';
 
-// Puja and school are no longer offered in the form, but events saved with them still work.
+// Birthday, puja and school are no longer offered in the form, but events saved with them still work.
 export const KINDS = ['birthday', 'gathering', 'puja', 'doctor', 'travel', 'school', 'bill', 'reminder'];
 // No type means "guess it from the title". "none" means someone decided it has no type.
 export const isKind = (kind) => kind === 'none' || KINDS.includes(kind);

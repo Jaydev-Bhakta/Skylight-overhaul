@@ -28,7 +28,7 @@ Copy `template-app`, then change its names, labels and port. It already has Engl
 | --- | --- |
 | `hub.enable` | `"true"` shows the app. Required. |
 | `hub.name.en`, `hub.name.gu` | Name in each language. |
-| `hub.icon` | `app`, `calendar`, `home`, `workout`, `food`, `tree`, `server`, `photo`, `video`, `music`, `note`, `star` or `globe`. |
+| `hub.icon` | `app`, `calendar`, `home`, `workout`, `food`, `tree`, `energy`, `server`, `photo`, `video`, `music`, `note`, `star` or `globe`. |
 | `hub.color` | Icon color, such as `"#C2410C"`. |
 | `hub.order` | Smaller numbers come first. The default is 100. |
 | `hub.profiles` | Who sees it, such as `mom,dad`. Leave it out for everyone. |
